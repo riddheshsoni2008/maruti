@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Maruti Jewellers — Gold Hisab
 
-## Getting Started
+Simple ledger for a gold manufacturing business.
 
-First, run the development server:
+- **Karigar** — gold given to each karigar and gold returned, with balance.
+- **Clients** — gold and money to receive from / pay to each client.
+- **My Gold** — gold with me right now, plus my own stock entries (opening stock, bought, sold).
+- **Expenses** — daily expenses, month by month.
+- **Dashboard** — gold in hand, all pending dues, today's expenses.
+
+Gold is entered as weight (g) + touch (%). Fine gold = weight × touch ÷ 100, and
+all balances are kept in fine gold.
+
+## Setup
+
+1. Copy `.env.example` to `.env.local` and fill in the three values:
+   - `MONGODB_URI` — your MongoDB connection string
+   - `APP_PIN` — the PIN asked when the site opens (min 6 characters)
+   - `SESSION_SECRET` — a random string, make one with `openssl rand -hex 32`
+2. Run it:
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000 and enter the PIN.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Putting it online
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Deploy to any Node hosting (for example Vercel) and set the same three values as
+environment variables there. Never commit `.env.local`.
 
-## Learn More
+## Safety
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- The whole site is locked behind the PIN. Without it no page and no data is served.
+- 5 wrong PIN tries from one place (20 in total) lock the PIN screen for 15 minutes.
+- The database is only ever reached from the server. The MongoDB URL, the PIN and
+  the secret are never sent to the browser, and there are no public keys.
+- Every save and delete checks the PIN session again and validates the input.
+- Nothing runs in the background: no cron jobs, no timers.
+# maruti
