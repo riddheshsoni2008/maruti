@@ -8,6 +8,7 @@ const LINKS = [
   { href: "/", label: "Dashboard" },
   { href: "/karigar", label: "Karigar" },
   { href: "/clients", label: "Clients" },
+  { href: "/suppliers", label: "Suppliers" },
   { href: "/stock", label: "My Gold" },
   { href: "/expenses", label: "Expenses" },
 ];

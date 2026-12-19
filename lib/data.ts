@@ -106,16 +106,16 @@ export async function getParty(id: string, type: PartyType) {
   if (!ObjectId.isValid(id)) return null;
   const _id = new ObjectId(id);
   const { parties, gold, money } = await collections();
-  const party = await parties.findOne({ _id, type });
-  if (!party) return null;
 
-  const [goldDocs, moneyDocs, goldBal, moneyBal] = await Promise.all([
+  // one trip to the database: the name and all its entries are read together
+  const [party, goldDocs, moneyDocs, goldBal, moneyBal] = await Promise.all([
+    parties.findOne({ _id, type }),
     gold
       .find({ partyId: _id })
       .sort({ date: -1, createdAt: -1 })
       .limit(LIST_LIMIT)
       .toArray(),
-    type === "client"
+    type !== "karigar"
       ? money
           .find({ partyId: _id })
           .sort({ date: -1, createdAt: -1 })
@@ -135,6 +135,7 @@ export async function getParty(id: string, type: PartyType) {
       ])
       .toArray(),
   ]);
+  if (!party) return null;
 
   const goldOut = goldBal.find((r) => r._id === "out")?.fine ?? 0;
   const goldIn = goldBal.find((r) => r._id === "in")?.fine ?? 0;
@@ -244,6 +245,7 @@ export async function getDashboard() {
 
   const karigars = parties.filter((p) => p.type === "karigar");
   const clients = parties.filter((p) => p.type === "client");
+  const suppliers = parties.filter((p) => p.type === "supplier");
 
   return {
     stock,
@@ -253,6 +255,10 @@ export async function getDashboard() {
     clientGoldDena: sum(clients, "goldMg", -1),
     moneyLena: sum(clients, "moneyPaise", 1),
     moneyDena: sum(clients, "moneyPaise", -1),
+    supplierGoldLena: sum(suppliers, "goldMg", 1),
+    supplierGoldDena: sum(suppliers, "goldMg", -1),
+    supplierMoneyLena: sum(suppliers, "moneyPaise", 1),
+    supplierMoneyDena: sum(suppliers, "moneyPaise", -1),
     todayExpense,
     monthExpense,
     month: ym,

@@ -165,7 +165,7 @@ export function GoldForm({
   first,
   second,
 }: {
-  kind: "karigar" | "client" | "stock";
+  kind: "karigar" | "client" | "supplier" | "stock";
   partyId?: string;
   today: string;
   /** the two entry types, the first one is selected by default */
@@ -201,9 +201,14 @@ export function GoldForm({
 export function MoneyForm({
   partyId,
   today,
+  first,
+  second,
 }: {
   partyId: string;
   today: string;
+  /** the two entry types, the first one is selected by default */
+  first: { value: "out" | "in"; label: string };
+  second: { value: "out" | "in"; label: string };
 }) {
   const [state, action, pending] = useActionState(addMoney, START);
   const v = state.values;
@@ -218,9 +223,9 @@ export function MoneyForm({
         <div className="col-span-2 sm:col-span-2">
           <span className="label">Type</span>
           <DirSwitch
-            first={{ value: "out", label: "To receive" }}
-            second={{ value: "in", label: "Received" }}
-            selected={v?.dir || "out"}
+            first={first}
+            second={second}
+            selected={v?.dir || first.value}
           />
         </div>
         <div className="sm:col-span-2">
@@ -340,7 +345,11 @@ export function ExpenseForm({ today }: { today: string }) {
 
 /* ---------- Karigar / Client ---------- */
 
-export function PartyForm({ type }: { type: "karigar" | "client" }) {
+export function PartyForm({
+  type,
+}: {
+  type: "karigar" | "client" | "supplier";
+}) {
   const [state, action, pending] = useActionState(addParty, START);
   const v = state.values;
   return (

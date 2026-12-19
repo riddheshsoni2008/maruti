@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { getDashboard } from "@/lib/data";
+import { PARTY_LABEL, PARTY_PATH } from "@/lib/db";
 import { grams, niceMonth, rupees } from "@/lib/format";
 import {
   Balance,
@@ -94,6 +95,20 @@ async function Dashboard() {
         <Stat label="Client money" className="col-span-2 sm:col-span-1">
           <LenaDena lena={d.moneyLena} dena={d.moneyDena} unit="money" />
         </Stat>
+        <Stat label="Supplier gold">
+          <LenaDena
+            lena={d.supplierGoldLena}
+            dena={d.supplierGoldDena}
+            unit="gold"
+          />
+        </Stat>
+        <Stat label="Supplier money">
+          <LenaDena
+            lena={d.supplierMoneyLena}
+            dena={d.supplierMoneyDena}
+            unit="money"
+          />
+        </Stat>
       </div>
 
       <SectionTitle>Pending dues</SectionTitle>
@@ -115,15 +130,13 @@ async function Dashboard() {
                 <tr key={p.id}>
                   <td>
                     <Link
-                      href={`${p.type === "karigar" ? "/karigar" : "/clients"}/${p.id}`}
+                      href={`${PARTY_PATH[p.type]}/${p.id}`}
                       className="font-medium hover:text-accent"
                     >
                       {p.name}
                     </Link>
                   </td>
-                  <td className="text-muted">
-                    {p.type === "karigar" ? "Karigar" : "Client"}
-                  </td>
+                  <td className="text-muted">{PARTY_LABEL[p.type]}</td>
                   <td className="num">
                     <Balance value={p.goldMg} unit="gold" />
                   </td>

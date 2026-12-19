@@ -3,7 +3,7 @@
 import { ObjectId } from "mongodb";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { collections } from "@/lib/db";
+import { collections, PARTY_PATH } from "@/lib/db";
 import { fineMg } from "@/lib/format";
 import { requireSession } from "@/lib/session";
 import {
@@ -87,7 +87,7 @@ export async function deleteParty(id: string): Promise<DeleteResult> {
   if (g || m) return { error: "Delete all entries of this name first." };
   await parties.deleteOne({ _id });
   revalidatePath("/", "layout");
-  redirect(party.type === "karigar" ? "/karigar" : "/clients");
+  redirect(PARTY_PATH[party.type]);
 }
 
 export async function addGold(
@@ -156,8 +156,11 @@ export async function addMoney(
 
   const { parties, money } = await collections();
   const partyId = new ObjectId(parsed.data.partyId);
-  const party = await parties.findOne({ _id: partyId, type: "client" });
-  if (!party) return fail(prev, "Client not found", values);
+  const party = await parties.findOne({
+    _id: partyId,
+    type: { $in: ["client", "supplier"] },
+  });
+  if (!party) return fail(prev, "Name not found", values);
 
   await money.insertOne({
     _id: new ObjectId(),

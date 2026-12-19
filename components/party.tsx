@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { deleteGold, deleteMoney, deleteParty } from "@/app/actions";
 import { getParty, listParties, LIST_LIMIT, type GoldRow } from "@/lib/data";
-import type { PartyType } from "@/lib/db";
+import { PARTY_PATH, type Dir, type PartyType } from "@/lib/db";
 import { grams, niceDate, rupees, touch } from "@/lib/format";
 import { DeleteButton, GoldForm, MoneyForm } from "./forms";
 import {
@@ -14,25 +14,42 @@ import {
   TableCard,
 } from "./ui";
 
-const BASE: Record<PartyType, string> = {
-  karigar: "/karigar",
-  client: "/clients",
+/** Words for an entry going out / coming in. `first` is the usual one. */
+type Words = { out: string; inn: string; first: Dir };
+
+const WORDS: Record<
+  PartyType,
+  { plural: string; gold: Words; money?: Words }
+> = {
+  karigar: {
+    plural: "Karigar",
+    gold: { out: "Given", inn: "Returned", first: "out" },
+  },
+  client: {
+    plural: "Clients",
+    gold: { out: "Given", inn: "Received", first: "out" },
+    money: { out: "To receive", inn: "Received", first: "out" },
+  },
+  // a supplier is the other way round: I take first, then give back or pay
+  supplier: {
+    plural: "Suppliers",
+    gold: { out: "Given", inn: "Taken", first: "in" },
+    money: { out: "Paid", inn: "To pay", first: "in" },
+  },
 };
 
-/** Words used for gold going out / coming in, per kind of person. */
-const GOLD_WORDS: Record<PartyType, { out: string; inn: string }> = {
-  karigar: { out: "Given", inn: "Returned" },
-  client: { out: "Given", inn: "Received" },
-};
+/** The two entry types in the order they are shown: usual one first. */
+function pair(w: Words) {
+  const out = { value: "out" as const, label: w.out };
+  const inn = { value: "in" as const, label: w.inn };
+  return w.first === "out" ? [out, inn] : [inn, out];
+}
 
 export async function PartyList({ type }: { type: PartyType }) {
   const rows = await listParties(type);
   if (rows.length === 0) {
     return (
-      <Empty>
-        No {type === "karigar" ? "karigar" : "client"} yet. Add the first one
-        above.
-      </Empty>
+      <Empty>No {type} yet. Add the first one above.</Empty>
     );
   }
   return (
@@ -43,7 +60,7 @@ export async function PartyList({ type }: { type: PartyType }) {
             <th>Name</th>
             <th>Phone</th>
             <th className="num">Gold (fine)</th>
-            {type === "client" && <th className="num">Money</th>}
+            {WORDS[type].money && <th className="num">Money</th>}
           </tr>
         </thead>
         <tbody>
@@ -51,7 +68,7 @@ export async function PartyList({ type }: { type: PartyType }) {
             <tr key={p.id}>
               <td>
                 <Link
-                  href={`${BASE[type]}/${p.id}`}
+                  href={`${PARTY_PATH[type]}/${p.id}`}
                   className="font-medium hover:text-accent"
                 >
                   {p.name}
@@ -61,7 +78,7 @@ export async function PartyList({ type }: { type: PartyType }) {
               <td className="num">
                 <Balance value={p.goldMg} unit="gold" />
               </td>
-              {type === "client" && (
+              {WORDS[type].money && (
                 <td className="num">
                   <Balance value={p.moneyPaise} unit="money" />
                 </td>
@@ -138,7 +155,10 @@ export async function PartyDetail({
   const party = await getParty(id, type);
   if (!party) notFound();
 
-  const words = GOLD_WORDS[type];
+  const { plural, gold: words, money: moneyWords } = WORDS[type];
+  const [gold1, gold2] = pair(words);
+  const goldTotal = { out: party.goldOut, in: party.goldIn };
+  const moneyTotal = { out: party.moneyOut, in: party.moneyIn };
   const goldBalance = party.goldOut - party.goldIn;
   const moneyBalance = party.moneyOut - party.moneyIn;
 
@@ -146,10 +166,10 @@ export async function PartyDetail({
     <>
       <div className="mb-5">
         <Link
-          href={BASE[type]}
+          href={PARTY_PATH[type]}
           className="text-sm text-muted hover:text-text"
         >
-          ← {type === "karigar" ? "Karigar" : "Clients"}
+          ← {plural}
         </Link>
         <div className="mt-2 flex items-center justify-between gap-3">
           <div>
@@ -170,11 +190,11 @@ export async function PartyDetail({
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Stat label={`Gold ${words.out.toLowerCase()} (fine)`}>
-          {grams(party.goldOut)}
+        <Stat label={`Gold ${gold1.label.toLowerCase()} (fine)`}>
+          {grams(goldTotal[gold1.value])}
         </Stat>
-        <Stat label={`Gold ${words.inn.toLowerCase()} (fine)`}>
-          {grams(party.goldIn)}
+        <Stat label={`Gold ${gold2.label.toLowerCase()} (fine)`}>
+          {grams(goldTotal[gold2.value])}
         </Stat>
         <Stat label="Gold balance" className="col-span-2 sm:col-span-1">
           {goldBalance === 0 ? (
@@ -190,21 +210,22 @@ export async function PartyDetail({
         kind={type}
         partyId={party.id}
         today={party.today}
-        first={{ value: "out", label: words.out }}
-        second={{ value: "in", label: words.inn }}
+        first={gold1}
+        second={gold2}
       />
       <div className="mt-3">
         <GoldTable rows={party.gold} out={words.out} inn={words.inn} />
       </div>
 
-      {type === "client" && (
+      {moneyWords && (
         <>
           <SectionTitle>Money</SectionTitle>
           <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <Stat label="Money to receive (total)">
-              {rupees(party.moneyOut)}
-            </Stat>
-            <Stat label="Money received (total)">{rupees(party.moneyIn)}</Stat>
+            {pair(moneyWords).map((w) => (
+              <Stat key={w.value} label={`Money ${w.label.toLowerCase()} (total)`}>
+                {rupees(moneyTotal[w.value])}
+              </Stat>
+            ))}
             <Stat label="Money balance" className="col-span-2 sm:col-span-1">
               {moneyBalance === 0 ? (
                 <span className="text-muted">Settled</span>
@@ -213,7 +234,12 @@ export async function PartyDetail({
               )}
             </Stat>
           </div>
-          <MoneyForm partyId={party.id} today={party.today} />
+          <MoneyForm
+            partyId={party.id}
+            today={party.today}
+            first={pair(moneyWords)[0]}
+            second={pair(moneyWords)[1]}
+          />
           <div className="mt-3">
             {party.money.length === 0 ? (
               <Empty>No money entries yet.</Empty>
@@ -238,8 +264,8 @@ export async function PartyDetail({
                         <td>
                           <DirTag
                             dir={r.dir}
-                            out="To receive"
-                            inn="Received"
+                            out={moneyWords.out}
+                            inn={moneyWords.inn}
                           />
                         </td>
                         <td className="num font-medium">
