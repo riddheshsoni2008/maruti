@@ -57,8 +57,7 @@ export const partySchema = z.object({
   phone: z
     .string()
     .trim()
-    .max(20, "Phone is too long")
-    .regex(/^[0-9+ -]*$/, "Phone can only have digits"),
+    .regex(/^(\d{10})?$/, "Phone must be exactly 10 digits"),
 });
 
 export const goldSchema = z.object({

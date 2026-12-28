@@ -382,10 +382,17 @@ export function PartyForm({
             id="p-phone"
             name="phone"
             className="input"
-            inputMode="tel"
-            maxLength={20}
+            inputMode="numeric"
+            maxLength={10}
+            pattern="[0-9]{10}"
+            title="10 digit phone number"
             autoComplete="off"
             placeholder="Optional"
+            onInput={(e) => {
+              const el = e.currentTarget;
+              const digits = el.value.replace(/\D/g, "").slice(0, 10);
+              if (digits !== el.value) el.value = digits;
+            }}
             defaultValue={v?.phone ?? ""}
           />
         </div>
