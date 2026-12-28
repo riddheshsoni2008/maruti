@@ -15,6 +15,9 @@
   --accent-soft: #fbeee9;
   --pos: #2f7d4f;
   --neg: #b53333;
+  --warn: #9a6700;
+  --warn-soft: #fff4d6;
+  --neg-soft: #fbe9e7;
 }
 
 [data-theme="dark"] {
@@ -31,6 +34,9 @@
   --accent-soft: #46352e;
   --pos: #7cc49a;
   --neg: #ec8f8f;
+  --warn: #e6b450;
+  --warn-soft: #453a1c;
+  --neg-soft: #4a2c2a;
 }
 
 @theme inline {
@@ -46,6 +52,9 @@
   --color-accent-soft: var(--accent-soft);
   --color-pos: var(--pos);
   --color-neg: var(--neg);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-neg-soft: var(--neg-soft);
   --font-sans: var(--font-geist-sans);
 }
 

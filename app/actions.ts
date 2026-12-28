@@ -9,10 +9,17 @@ import { requireSession } from "@/lib/session";
 import {
   expenseSchema,
   firstError,
+  ghatSchema,
   goldSchema,
   moneySchema,
   objectId,
+  orderSchema,
+  orderStatusSchema,
   partySchema,
+  salarySchema,
+  settingsSchema,
+  isoDate,
+  upadSchema,
 } from "@/lib/validation";
 
 // Every action: 1) check session, 2) validate input, 3) write, 4) refresh pages.
@@ -77,15 +84,23 @@ export async function deleteParty(id: string): Promise<DeleteResult> {
   await requireSession();
   const _id = parseId(id);
   if (!_id) return { error: "Not found" };
-  const { parties, gold, money } = await collections();
+  const { parties, gold, money, orders, upad, salary } = await collections();
   const party = await parties.findOne({ _id });
   if (!party) return { error: "Not found" };
-  const [g, m] = await Promise.all([
+  const [g, m, o, u] = await Promise.all([
     gold.countDocuments({ partyId: _id }, { limit: 1 }),
     money.countDocuments({ partyId: _id }, { limit: 1 }),
+    orders.countDocuments(
+      { $or: [{ clientId: _id }, { karigarId: _id }] },
+      { limit: 1 },
+    ),
+    upad.countDocuments({ karigarId: _id }, { limit: 1 }),
   ]);
   if (g || m) return { error: "Delete all entries of this name first." };
+  if (o) return { error: "Delete the orders of this name first." };
+  if (u) return { error: "Delete the upad (advance) entries of this name first." };
   await parties.deleteOne({ _id });
+  await salary.deleteMany({ karigarId: _id });
   revalidatePath("/", "layout");
   redirect(PARTY_PATH[party.type]);
 }
@@ -213,4 +228,256 @@ export async function deleteExpense(id: string): Promise<DeleteResult> {
   await expenses.deleteOne({ _id });
   revalidatePath("/", "layout");
   return {};
+}
+
+/* ---------- Settings ---------- */
+
+export async function saveSettings(
+  prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await requireSession();
+  const values = read(formData, ["goldRate", "wastage", "ghatLimit", "ghatPenalty"]);
+  const parsed = settingsSchema.safeParse(values);
+  if (!parsed.success) return fail(prev, firstError(parsed.error), values);
+
+  const { settings } = await collections();
+  await settings.updateOne(
+    { _id: "app" },
+    {
+      $set: {
+        goldRate10Paise: parsed.data.goldRate,
+        wastageBp: parsed.data.wastage,
+        ghatLimitMg: parsed.data.ghatLimit,
+        ghatPenalty: parsed.data.ghatPenalty === "on",
+        updatedAt: new Date(),
+      },
+    },
+    { upsert: true },
+  );
+  return done(prev, values);
+}
+
+/* ---------- Orders and ghat ---------- */
+
+export async function addOrder(
+  prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await requireSession();
+  const values = read(formData, [
+    "clientId",
+    "karigarId",
+    "item",
+    "weight",
+    "touch",
+    "wastage",
+    "date",
+    "note",
+  ]);
+  const parsed = orderSchema.safeParse(values);
+  if (!parsed.success) return fail(prev, firstError(parsed.error), values);
+  const { item, weight, touch, wastage, date, note } = parsed.data;
+  if (touch + wastage > 10_000) {
+    return fail(prev, "Touch + wastage cannot be more than 100", values);
+  }
+
+  const { parties, orders } = await collections();
+  const clientId = new ObjectId(parsed.data.clientId);
+  const karigarId = new ObjectId(parsed.data.karigarId);
+  const [client, karigar, last] = await Promise.all([
+    parties.findOne({ _id: clientId, type: "client" }),
+    parties.findOne({ _id: karigarId, type: "karigar" }),
+    orders.find({}, { projection: { no: 1 } }).sort({ no: -1 }).limit(1).next(),
+  ]);
+  if (!client) return fail(prev, "Client not found", values);
+  if (!karigar) return fail(prev, "Karigar not found", values);
+
+  const _id = new ObjectId();
+  await orders.insertOne({
+    _id,
+    no: (last?.no ?? 0) + 1,
+    clientId,
+    karigarId,
+    item,
+    weightMg: weight,
+    touchBp: touch,
+    wastageBp: wastage,
+    status: "open",
+    date,
+    deliveredAt: null,
+    ledgerGoldId: null,
+    note,
+    createdAt: new Date(),
+  });
+  revalidatePath("/", "layout");
+  redirect(`/orders/${_id}`);
+}
+
+export async function setOrderStatus(
+  prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await requireSession();
+  const values = read(formData, ["orderId", "status", "deliveredAt", "addToLedger"]);
+  const parsed = orderStatusSchema.safeParse(values);
+  if (!parsed.success) return fail(prev, firstError(parsed.error), values);
+  const { status } = parsed.data;
+
+  const { orders, gold } = await collections();
+  const _id = new ObjectId(parsed.data.orderId);
+  const order = await orders.findOne({ _id });
+  if (!order) return fail(prev, "Order not found", values);
+
+  if (status === "open" || status === "working") {
+    await orders.updateOne({ _id }, { $set: { status, deliveredAt: null } });
+    return done(prev);
+  }
+
+  const day = isoDate.safeParse(parsed.data.deliveredAt);
+  if (!day.success) return fail(prev, "Enter the delivery date", values);
+  if (day.data < order.date) {
+    return fail(prev, "Delivery date cannot be before the order date", values);
+  }
+
+  // Write the finished piece to the client's gold account, once per order:
+  // fine = weight x (touch + wastage) / 100.
+  let ledgerGoldId = order.ledgerGoldId;
+  if (parsed.data.addToLedger === "on" && !ledgerGoldId) {
+    const touchBp = order.touchBp + order.wastageBp;
+    if (touchBp > 10_000) {
+      return fail(prev, "Touch + wastage is over 100. Add the client entry by hand.", values);
+    }
+    ledgerGoldId = new ObjectId();
+    await gold.insertOne({
+      _id: ledgerGoldId,
+      partyId: order.clientId,
+      kind: "client",
+      dir: "out",
+      weightMg: order.weightMg,
+      touchBp,
+      fineMg: fineMg(order.weightMg, touchBp),
+      date: day.data,
+      note: `Order #${order.no} ${order.item} (touch + wastage)`.slice(0, 200),
+      createdAt: new Date(),
+    });
+  }
+  await orders.updateOne(
+    { _id },
+    { $set: { status, deliveredAt: day.data, ledgerGoldId } },
+  );
+  return done(prev);
+}
+
+export async function deleteOrder(id: string): Promise<DeleteResult> {
+  await requireSession();
+  const _id = parseId(id);
+  if (!_id) return { error: "Not found" };
+  const { orders, ghat } = await collections();
+  await ghat.deleteMany({ orderId: _id });
+  await orders.deleteOne({ _id });
+  revalidatePath("/", "layout");
+  redirect("/orders");
+}
+
+export async function addGhat(
+  prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await requireSession();
+  const values = read(formData, ["orderId", "mg", "date", "note"]);
+  const parsed = ghatSchema.safeParse(values);
+  if (!parsed.success) return fail(prev, firstError(parsed.error), values);
+  const { mg, date, note } = parsed.data;
+
+  const { orders, ghat } = await collections();
+  const orderId = new ObjectId(parsed.data.orderId);
+  const order = await orders.findOne({ _id: orderId });
+  if (!order) return fail(prev, "Order not found", values);
+
+  await ghat.insertOne({
+    _id: new ObjectId(),
+    orderId,
+    karigarId: order.karigarId,
+    mg,
+    date,
+    note,
+    createdAt: new Date(),
+  });
+  return done(prev, { date });
+}
+
+export async function deleteGhat(id: string): Promise<DeleteResult> {
+  await requireSession();
+  const _id = parseId(id);
+  if (!_id) return { error: "Not found" };
+  const { ghat } = await collections();
+  await ghat.deleteOne({ _id });
+  revalidatePath("/", "layout");
+  return {};
+}
+
+/* ---------- Salary and upad ---------- */
+
+export async function addUpad(
+  prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await requireSession();
+  const values = read(formData, ["karigarId", "amount", "date", "note"]);
+  const parsed = upadSchema.safeParse(values);
+  if (!parsed.success) return fail(prev, firstError(parsed.error), values);
+  const { amount, date, note } = parsed.data;
+
+  const { parties, upad } = await collections();
+  const karigarId = new ObjectId(parsed.data.karigarId);
+  const karigar = await parties.findOne({ _id: karigarId, type: "karigar" });
+  if (!karigar) return fail(prev, "Karigar not found", values);
+
+  await upad.insertOne({
+    _id: new ObjectId(),
+    karigarId,
+    amountPaise: amount,
+    date,
+    note,
+    createdAt: new Date(),
+  });
+  return done(prev, { date });
+}
+
+export async function deleteUpad(id: string): Promise<DeleteResult> {
+  await requireSession();
+  const _id = parseId(id);
+  if (!_id) return { error: "Not found" };
+  const { upad } = await collections();
+  await upad.deleteOne({ _id });
+  revalidatePath("/", "layout");
+  return {};
+}
+
+/** Sets the monthly salary of a karigar from one month onwards. */
+export async function setSalary(
+  prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await requireSession();
+  const values = read(formData, ["karigarId", "amount", "fromMonth"]);
+  const parsed = salarySchema.safeParse(values);
+  if (!parsed.success) return fail(prev, firstError(parsed.error), values);
+  const { amount, fromMonth } = parsed.data;
+
+  const { parties, salary } = await collections();
+  const karigarId = new ObjectId(parsed.data.karigarId);
+  const karigar = await parties.findOne({ _id: karigarId, type: "karigar" });
+  if (!karigar) return fail(prev, "Karigar not found", values);
+
+  await salary.updateOne(
+    { karigarId, fromMonth },
+    {
+      $set: { amountPaise: amount },
+      $setOnInsert: { _id: new ObjectId(), createdAt: new Date() },
+    },
+    { upsert: true },
+  );
+  return done(prev);
 }

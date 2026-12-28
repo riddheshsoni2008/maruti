@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
-import { grams, rupees } from "@/lib/format";
+import Link from "next/link";
+import type { GhatLevel } from "@/lib/calc";
+import { grams, niceMonth, rupees } from "@/lib/format";
 
 export function PageTitle({
   title,
@@ -110,5 +112,137 @@ export function DirTag({ dir, out, inn }: { dir: "out" | "in"; out: string; inn:
     >
       {dir === "out" ? out : inn}
     </span>
+  );
+}
+
+function shiftMonth(ym: string, by: number): string {
+  const [y, m] = ym.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + by, 1));
+  return d.toISOString().slice(0, 7);
+}
+
+/** ← Dec 2026 → links for pages that show one month (`?m=2026-12`). */
+export function MonthNav({
+  path,
+  month,
+  thisMonth,
+}: {
+  path: string;
+  month: string;
+  thisMonth: string;
+}) {
+  return (
+    <div className="flex items-center gap-1 print:hidden">
+      <Link
+        href={`${path}?m=${shiftMonth(month, -1)}`}
+        className="btn-quiet"
+        aria-label="Previous month"
+      >
+        ←
+      </Link>
+      <span className="min-w-24 text-center text-sm font-medium">
+        {niceMonth(month)}
+      </span>
+      {month < thisMonth ? (
+        <Link
+          href={`${path}?m=${shiftMonth(month, 1)}`}
+          className="btn-quiet"
+          aria-label="Next month"
+        >
+          →
+        </Link>
+      ) : (
+        <span className="w-8" />
+      )}
+    </div>
+  );
+}
+
+const LEVEL_BAR: Record<GhatLevel, string> = {
+  ok: "bg-pos",
+  amber: "bg-warn",
+  red: "bg-neg",
+};
+
+/** How much of the ghat limit is used. Green, amber above 80%, red when over. */
+export function GhatBar({
+  ghatMg,
+  limitMg,
+  level,
+}: {
+  ghatMg: number;
+  limitMg: number;
+  level: GhatLevel;
+}) {
+  const pct =
+    limitMg > 0
+      ? Math.min(100, Math.round((ghatMg * 100) / limitMg))
+      : ghatMg > 0
+        ? 100
+        : 0;
+  return (
+    <div
+      className="h-2 w-full overflow-hidden rounded-full bg-subtle"
+      role="img"
+      aria-label={`Ghat ${ghatMg} mg of ${limitMg} mg`}
+    >
+      <div className={`h-full rounded-full ${LEVEL_BAR[level]}`} style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+export function LevelTag({ level }: { level: GhatLevel }) {
+  if (level === "ok") return null;
+  return (
+    <span
+      className={`inline-block rounded-md px-2 py-0.5 text-xs whitespace-nowrap ${
+        level === "red" ? "bg-neg-soft text-neg" : "bg-warn-soft text-warn"
+      }`}
+    >
+      {level === "red" ? "Ghat over limit" : "Ghat near limit"}
+    </span>
+  );
+}
+
+/** A coloured strip for something that needs attention. */
+export function Notice({
+  level,
+  children,
+}: {
+  level: "amber" | "red" | "info";
+  children: ReactNode;
+}) {
+  const colour =
+    level === "red"
+      ? "border-neg bg-neg-soft"
+      : level === "amber"
+        ? "border-warn bg-warn-soft"
+        : "border-accent bg-accent-soft";
+  return (
+    <div className={`rounded-lg border-l-4 px-4 py-3 text-sm ${colour}`}>
+      {children}
+    </div>
+  );
+}
+
+/** Label on the left, number on the right. */
+export function Line({
+  label,
+  children,
+  strong = false,
+}: {
+  label: ReactNode;
+  children: ReactNode;
+  strong?: boolean;
+}) {
+  return (
+    <div
+      className={`flex items-baseline justify-between gap-4 py-1.5 text-sm ${
+        strong ? "border-t border-border pt-2.5 font-semibold" : ""
+      }`}
+    >
+      <span className={strong ? "" : "text-muted"}>{label}</span>
+      <span className="tabular-nums whitespace-nowrap">{children}</span>
+    </div>
   );
 }

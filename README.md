@@ -8,10 +8,21 @@ Simple ledger for a gold manufacturing business.
   back, money to pay and paid, with balance.
 - **My Gold** — gold with me right now, plus my own stock entries (opening stock, bought, sold).
 - **Expenses** — daily expenses, month by month.
-- **Dashboard** — gold in hand, all pending dues, today's expenses.
+- **Orders** — each order with its wastage, the karigar's small ghat entries
+  (with a warning near and over the limit) and my gold profit on it.
+- **Salary** — karigar monthly salary, advances (upad) and what is left to pay.
+- **Reports** — month profit in gold and rupees, client balances, karigar ghat.
+- **Calculator** — what-if tool: change wastage, ghat or rate and see the profit.
+- **Settings** — gold rate (for 10 g), default wastage, ghat limit, ghat penalty.
+- **Dashboard** — this month's profit, ghat warnings, gold in hand, all pending
+  dues, today's expenses.
 
 Gold is entered as weight (g) + touch (%). Fine gold = weight × touch ÷ 100, and
 all balances are kept in fine gold.
+
+Order maths (all in `lib/calc.ts`): fine to take from the client = weight ×
+(touch + wastage) ÷ 100. Ghat limit = weight ÷ 100 g × the limit in Settings.
+My gold profit = wastage fine − ghat. Rupees = gold profit × rate for 10 g ÷ 10.
 
 ## Setup
 

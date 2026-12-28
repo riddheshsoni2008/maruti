@@ -54,3 +54,18 @@ export function todayIST(): string {
     new Date(),
   );
 }
+
+/** like `grams` but keeps the minus sign: "-0.250 g" */
+export function gramsSigned(mg: number): string {
+  return `${mg < 0 ? "-" : ""}${grams(mg)}`;
+}
+
+/** like `rupees` but keeps the minus sign */
+export function rupeesSigned(paise: number): string {
+  return `${paise < 0 ? "-" : ""}${rupees(paise)}`;
+}
+
+/** 350 -> "3.5", 9200 -> "92", 9160 -> "91.6" (no % sign) */
+export function plain(bp: number): string {
+  return String(bp / 100);
+}

@@ -1,8 +1,22 @@
 import "server-only";
 import { ObjectId } from "mongodb";
-import { collections, type Dir, type PartyType } from "./db";
+import {
+  collections,
+  type Dir,
+  type OrderDoc,
+  type OrderStatus,
+  type PartyType,
+} from "./db";
 import { requireSession } from "./session";
 import { todayIST } from "./format";
+import {
+  DEFAULT_SETTINGS,
+  goldValuePaise,
+  orderMath,
+  salaryPayable,
+  type OrderMath,
+  type Settings,
+} from "./calc";
 
 // Every exported function checks the session first, then reads.
 // Balances are always "out minus in": positive = they owe me (lena),
@@ -233,12 +247,16 @@ export async function getDashboard() {
   await requireSession();
   const today = todayIST();
   const ym = today.slice(0, 7);
-  const [stock, parties, todayExpense, monthExpense] = await Promise.all([
-    stockTotals(),
-    allParties(),
-    expenseTotal(today, today),
-    expenseTotal(`${ym}-01`, `${ym}-31`),
-  ]);
+  const settings = await readSettings();
+  const [stock, parties, todayExpense, monthExpense, profit, openOrders] =
+    await Promise.all([
+      stockTotals(),
+      allParties(),
+      expenseTotal(today, today),
+      expenseTotal(`${ym}-01`, `${ym}-31`),
+      monthSummary(ym, settings),
+      orderRows({ status: { $in: ["open", "working"] } }, settings),
+    ]);
 
   const sum = (rows: PartyRow[], key: "goldMg" | "moneyPaise", sign: 1 | -1) =>
     rows.reduce((t, r) => t + Math.max(0, r[key] * sign), 0);
@@ -263,6 +281,13 @@ export async function getDashboard() {
     monthExpense,
     month: ym,
     dues: parties.filter((p) => p.goldMg !== 0 || p.moneyPaise !== 0),
+    settings,
+    profit,
+    openOrders: openOrders.length,
+    /** open orders whose ghat is near or over the limit, worst first */
+    warnings: openOrders
+      .filter((o) => o.math.level !== "ok")
+      .sort((a, b) => Number(b.math.level === "red") - Number(a.math.level === "red")),
   };
 }
 
@@ -289,5 +314,335 @@ export async function getExpenses(ym: string | undefined) {
     today,
     thisMonth,
     month,
+  };
+}
+
+/* ---------- Settings ---------- */
+
+async function readSettings(): Promise<Settings> {
+  const { settings } = await collections();
+  const doc = await settings.findOne({ _id: "app" });
+  return {
+    goldRate10Paise: doc?.goldRate10Paise ?? DEFAULT_SETTINGS.goldRate10Paise,
+    wastageBp: doc?.wastageBp ?? DEFAULT_SETTINGS.wastageBp,
+    ghatLimitMg: doc?.ghatLimitMg ?? DEFAULT_SETTINGS.ghatLimitMg,
+    ghatPenalty: doc?.ghatPenalty ?? DEFAULT_SETTINGS.ghatPenalty,
+  };
+}
+
+export async function getSettings(): Promise<Settings> {
+  await requireSession();
+  return readSettings();
+}
+
+/* ---------- Orders and ghat ---------- */
+
+export type OrderRow = {
+  id: string;
+  no: number;
+  clientId: string;
+  clientName: string;
+  karigarId: string;
+  karigarName: string;
+  item: string;
+  weightMg: number;
+  touchBp: number;
+  wastageBp: number;
+  status: OrderStatus;
+  date: string;
+  deliveredAt: string | null;
+  /** true once the delivery was written to the client's gold account */
+  inLedger: boolean;
+  note: string;
+  math: OrderMath;
+};
+
+export type GhatRow = { id: string; mg: number; date: string; note: string };
+
+export type Option = { id: string; name: string };
+
+function validMonth(ym: string | undefined, fallback: string): string {
+  return ym && /^\d{4}-(0[1-9]|1[0-2])$/.test(ym) ? ym : fallback;
+}
+
+/** Orders matching `filter`, newest number first, with names and all maths. */
+async function orderRows(
+  filter: Record<string, unknown>,
+  settings: Settings,
+): Promise<OrderRow[]> {
+  const { orders, ghat, parties } = await collections();
+  const docs: OrderDoc[] = await orders
+    .find(filter)
+    .sort({ no: -1 })
+    .limit(LIST_LIMIT)
+    .toArray();
+  if (docs.length === 0) return [];
+
+  const partyIds = [
+    ...new Map(
+      docs.flatMap((d) => [d.clientId, d.karigarId]).map((id) => [String(id), id]),
+    ).values(),
+  ];
+  const [ghatSums, names] = await Promise.all([
+    ghat
+      .aggregate<{ _id: ObjectId; mg: number }>([
+        { $match: { orderId: { $in: docs.map((d) => d._id) } } },
+        { $group: { _id: "$orderId", mg: { $sum: "$mg" } } },
+      ])
+      .toArray(),
+    parties
+      .find({ _id: { $in: partyIds } }, { projection: { name: 1 } })
+      .toArray(),
+  ]);
+  const ghatOf = new Map(ghatSums.map((r) => [String(r._id), r.mg]));
+  const nameOf = new Map(names.map((p) => [String(p._id), p.name]));
+
+  return docs.map((d) => {
+    const id = String(d._id);
+    return {
+      id,
+      no: d.no,
+      clientId: String(d.clientId),
+      clientName: nameOf.get(String(d.clientId)) ?? "(deleted)",
+      karigarId: String(d.karigarId),
+      karigarName: nameOf.get(String(d.karigarId)) ?? "(deleted)",
+      item: d.item,
+      weightMg: d.weightMg,
+      touchBp: d.touchBp,
+      wastageBp: d.wastageBp,
+      status: d.status,
+      date: d.date,
+      deliveredAt: d.deliveredAt,
+      inLedger: d.ledgerGoldId !== null,
+      note: d.note,
+      math: orderMath(d, ghatOf.get(id) ?? 0, settings.ghatLimitMg),
+    };
+  });
+}
+
+/** Clients and karigar for the new-order form, plus the defaults. */
+export async function getOrderOptions() {
+  await requireSession();
+  const { parties } = await collections();
+  const [docs, settings] = await Promise.all([
+    parties
+      .find({ type: { $in: ["client", "karigar"] } }, { projection: { name: 1, type: 1 } })
+      .sort({ name: 1 })
+      .collation({ locale: "en", strength: 2 })
+      .toArray(),
+    readSettings(),
+  ]);
+  const pick = (type: PartyType): Option[] =>
+    docs.filter((p) => p.type === type).map((p) => ({ id: String(p._id), name: p.name }));
+  return {
+    clients: pick("client"),
+    karigars: pick("karigar"),
+    settings,
+    today: todayIST(),
+  };
+}
+
+export type OrderShow = "open" | "done" | "all";
+
+export async function listOrders(show: OrderShow) {
+  await requireSession();
+  const settings = await readSettings();
+  const filter =
+    show === "open"
+      ? { status: { $in: ["open", "working"] } }
+      : show === "done"
+        ? { status: { $in: ["delivered", "closed"] } }
+        : {};
+  return { rows: await orderRows(filter, settings), settings };
+}
+
+export async function getOrder(id: string) {
+  await requireSession();
+  if (!ObjectId.isValid(id)) return null;
+  const _id = new ObjectId(id);
+  const settings = await readSettings();
+  const { ghat } = await collections();
+  const [rows, ghatDocs] = await Promise.all([
+    orderRows({ _id }, settings),
+    ghat.find({ orderId: _id }).sort({ date: -1, createdAt: -1 }).toArray(),
+  ]);
+  const order = rows[0];
+  if (!order) return null;
+  return {
+    order,
+    settings,
+    today: todayIST(),
+    ghat: ghatDocs.map<GhatRow>((g) => ({
+      id: String(g._id),
+      mg: g.mg,
+      date: g.date,
+      note: g.note,
+    })),
+  };
+}
+
+/* ---------- Month profit, salary and reports ---------- */
+
+export type KarigarMonth = {
+  id: string;
+  name: string;
+  /** salary in force this month */
+  basePaise: number;
+  upadPaise: number;
+  /** ghat above the limit x gold rate, only when the setting is on */
+  penaltyPaise: number;
+  payablePaise: number;
+  orders: number;
+  weightMg: number;
+  ghatMg: number;
+  limitMg: number;
+  excessMg: number;
+};
+
+export type UpadRow = {
+  id: string;
+  karigarId: string;
+  amountPaise: number;
+  date: string;
+  note: string;
+};
+
+/**
+ * Everything about one month. An order counts in the month it was delivered;
+ * until it is delivered it counts in the month of its order date.
+ */
+async function monthSummary(ym: string, settings: Settings) {
+  const from = `${ym}-01`;
+  const to = `${ym}-31`;
+  const { parties, salary, upad } = await collections();
+  const [orders, expensePaise, karigarDocs, salaryDocs, upadSums] =
+    await Promise.all([
+      orderRows(
+        {
+          $or: [
+            { deliveredAt: { $gte: from, $lte: to } },
+            { deliveredAt: null, date: { $gte: from, $lte: to } },
+          ],
+        },
+        settings,
+      ),
+      expenseTotal(from, to),
+      parties
+        .find({ type: "karigar" })
+        .sort({ name: 1 })
+        .collation({ locale: "en", strength: 2 })
+        .toArray(),
+      salary
+        .find({ fromMonth: { $lte: ym } })
+        .sort({ fromMonth: 1, createdAt: 1 })
+        .toArray(),
+      upad
+        .aggregate<{ _id: ObjectId; total: number }>([
+          { $match: { date: { $gte: from, $lte: to } } },
+          { $group: { _id: "$karigarId", total: { $sum: "$amountPaise" } } },
+        ])
+        .toArray(),
+    ]);
+
+  // the latest salary that started on or before this month wins
+  const baseOf = new Map<string, number>();
+  for (const s of salaryDocs) baseOf.set(String(s.karigarId), s.amountPaise);
+  const upadOf = new Map(upadSums.map((u) => [String(u._id), u.total]));
+
+  const gold = { grossMg: 0, ghatMg: 0, netMg: 0 };
+  for (const o of orders) {
+    gold.grossMg += o.math.wastageMg;
+    gold.ghatMg += o.math.ghatMg;
+    gold.netMg += o.math.netMg;
+  }
+
+  const karigars = karigarDocs.map<KarigarMonth>((k) => {
+    const id = String(k._id);
+    const mine = orders.filter((o) => o.karigarId === id);
+    const excessMg = mine.reduce((t, o) => t + o.math.excessMg, 0);
+    const basePaise = baseOf.get(id) ?? 0;
+    const upadPaise = upadOf.get(id) ?? 0;
+    const penaltyPaise = settings.ghatPenalty
+      ? mine.reduce(
+          (t, o) => t + goldValuePaise(o.math.excessMg, settings.goldRate10Paise),
+          0,
+        )
+      : 0;
+    return {
+      id,
+      name: k.name,
+      basePaise,
+      upadPaise,
+      penaltyPaise,
+      payablePaise: salaryPayable(basePaise, upadPaise, penaltyPaise),
+      orders: mine.length,
+      weightMg: mine.reduce((t, o) => t + o.weightMg, 0),
+      ghatMg: mine.reduce((t, o) => t + o.math.ghatMg, 0),
+      limitMg: mine.reduce((t, o) => t + o.math.limitMg, 0),
+      excessMg,
+    };
+  });
+
+  const salaryPaise = karigars.reduce((t, k) => t + k.basePaise, 0);
+  const penaltyPaise = karigars.reduce((t, k) => t + k.penaltyPaise, 0);
+  const goldPaise = goldValuePaise(gold.netMg, settings.goldRate10Paise);
+  // the advances are part of the salary, so they are not counted again
+  const costPaise = expensePaise + salaryPaise - penaltyPaise;
+
+  return {
+    month: ym,
+    orders,
+    gold,
+    goldPaise,
+    expensePaise,
+    salaryPaise,
+    penaltyPaise,
+    costPaise,
+    netPaise: goldPaise - costPaise,
+    karigars,
+  };
+}
+
+export type MonthSummary = Awaited<ReturnType<typeof monthSummary>>;
+
+export async function getReports(ym: string | undefined) {
+  await requireSession();
+  const thisMonth = todayIST().slice(0, 7);
+  const month = validMonth(ym, thisMonth);
+  const settings = await readSettings();
+  const [summary, clients] = await Promise.all([
+    monthSummary(month, settings),
+    allParties("client"),
+  ]);
+  return { summary, clients, settings, month, thisMonth };
+}
+
+export async function getSalary(ym: string | undefined) {
+  await requireSession();
+  const today = todayIST();
+  const thisMonth = today.slice(0, 7);
+  const month = validMonth(ym, thisMonth);
+  const settings = await readSettings();
+  const { upad } = await collections();
+  const [summary, upadDocs] = await Promise.all([
+    monthSummary(month, settings),
+    upad
+      .find({ date: { $gte: `${month}-01`, $lte: `${month}-31` } })
+      .sort({ date: -1, createdAt: -1 })
+      .toArray(),
+  ]);
+  return {
+    karigars: summary.karigars,
+    upad: upadDocs.map<UpadRow>((u) => ({
+      id: String(u._id),
+      karigarId: String(u.karigarId),
+      amountPaise: u.amountPaise,
+      date: u.date,
+      note: u.note,
+    })),
+    settings,
+    month,
+    thisMonth,
+    today,
   };
 }

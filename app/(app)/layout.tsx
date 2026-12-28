@@ -10,7 +10,7 @@ import {
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <>
-      <header className="sticky top-0 z-10 border-b border-border bg-bg">
+      <header className="sticky top-0 z-10 border-b border-border bg-bg print:hidden">
         <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 pt-3 sm:h-14 sm:pt-0">
           <Link href="/" className="mr-2 text-[15px] font-semibold">
             Maruti <span className="text-accent">Jewellers</span>

@@ -84,6 +84,93 @@ export const expenseSchema = z.object({
   date: isoDate,
 });
 
+/** like `units` but 0 and an empty box are allowed (both mean 0) */
+const unitsOrZero = (decimals: number, max: number, label: string) =>
+  z
+    .string()
+    .trim()
+    .transform((v, ctx) => {
+      if (v === "") return 0;
+      const n = toUnits(v, decimals);
+      if (n === null || n > max) {
+        ctx.addIssue({ code: "custom", message: `Enter a valid ${label}` });
+        return z.NEVER;
+      }
+      return n;
+    });
+
+/** whole milligrams, 1 to 1,000,000 (1 kg) */
+const milligrams = (label: string, min: number) =>
+  z
+    .string()
+    .trim()
+    .transform((v, ctx) => {
+      const n = /^\d{1,7}$/.test(v) ? Number(v) : NaN;
+      if (!(n >= min) || n > 1_000_000) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Enter ${label} in whole mg (no decimals)`,
+        });
+        return z.NEVER;
+      }
+      return n;
+    });
+
+export const yearMonth = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Choose a month");
+
+export const orderStatus = z.enum(["open", "working", "delivered", "closed"], {
+  message: "Choose a status",
+});
+
+export const orderSchema = z.object({
+  clientId: objectId,
+  karigarId: objectId,
+  item: z.string().trim().min(1, "Enter the item").max(60, "Item is too long"),
+  weight,
+  touch,
+  /** wastage in 1/100 %, 0 to 50% */
+  wastage: unitsOrZero(2, 5_000, "wastage (0 to 50)"),
+  date: isoDate,
+  note,
+});
+
+export const orderStatusSchema = z.object({
+  orderId: objectId,
+  status: orderStatus,
+  deliveredAt: z.string(),
+  addToLedger: z.string(),
+});
+
+export const ghatSchema = z.object({
+  orderId: objectId,
+  mg: milligrams("ghat", 1),
+  date: isoDate,
+  note,
+});
+
+export const upadSchema = z.object({
+  karigarId: objectId,
+  amount,
+  date: isoDate,
+  note,
+});
+
+export const salarySchema = z.object({
+  karigarId: objectId,
+  amount: unitsOrZero(2, 100_000_000_000, "salary"),
+  fromMonth: yearMonth,
+});
+
+export const settingsSchema = z.object({
+  /** rate for 10 g in paise (max ₹1 crore) */
+  goldRate: unitsOrZero(2, 1_000_000_000, "gold rate"),
+  wastage: unitsOrZero(2, 5_000, "wastage (0 to 50)"),
+  ghatLimit: milligrams("the ghat limit", 0),
+  ghatPenalty: z.string(),
+});
+
 export function firstError(error: z.ZodError): string {
   return error.issues[0]?.message ?? "Please check the form";
 }

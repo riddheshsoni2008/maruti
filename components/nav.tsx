@@ -6,11 +6,16 @@ import { lock } from "@/app/unlock/actions";
 
 const LINKS = [
   { href: "/", label: "Dashboard" },
+  { href: "/orders", label: "Orders" },
   { href: "/karigar", label: "Karigar" },
   { href: "/clients", label: "Clients" },
   { href: "/suppliers", label: "Suppliers" },
   { href: "/stock", label: "My Gold" },
   { href: "/expenses", label: "Expenses" },
+  { href: "/salary", label: "Salary" },
+  { href: "/reports", label: "Reports" },
+  { href: "/calculator", label: "Calculator" },
+  { href: "/settings", label: "Settings" },
 ];
 
 export function NavLinks() {

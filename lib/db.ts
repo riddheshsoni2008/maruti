@@ -59,6 +59,74 @@ export type ExpenseDoc = {
   createdAt: Date;
 };
 
+export type OrderStatus = "open" | "working" | "delivered" | "closed";
+
+export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
+  open: "Open",
+  working: "In progress",
+  delivered: "Delivered",
+  closed: "Closed",
+};
+
+export type OrderDoc = {
+  _id: ObjectId;
+  /** running order number, 1, 2, 3… */
+  no: number;
+  clientId: ObjectId;
+  karigarId: ObjectId;
+  item: string;
+  weightMg: number;
+  touchBp: number;
+  /** wastage in hundredths of a percent, 350 = 3.5% */
+  wastageBp: number;
+  status: OrderStatus;
+  date: string; // order date, YYYY-MM-DD
+  deliveredAt: string | null;
+  /** the client gold entry written when the order was delivered, if any */
+  ledgerGoldId: ObjectId | null;
+  note: string;
+  createdAt: Date;
+};
+
+/** one small ghat (loss) entry of a karigar on an order */
+export type GhatDoc = {
+  _id: ObjectId;
+  orderId: ObjectId;
+  karigarId: ObjectId;
+  mg: number;
+  date: string;
+  note: string;
+  createdAt: Date;
+};
+
+/** advance (upad) paid to a karigar */
+export type UpadDoc = {
+  _id: ObjectId;
+  karigarId: ObjectId;
+  amountPaise: number;
+  date: string;
+  note: string;
+  createdAt: Date;
+};
+
+/** monthly salary of a karigar, in force from `fromMonth` until the next one */
+export type SalaryDoc = {
+  _id: ObjectId;
+  karigarId: ObjectId;
+  fromMonth: string; // YYYY-MM
+  amountPaise: number;
+  createdAt: Date;
+};
+
+export type SettingsDoc = {
+  _id: "app";
+  goldRate10Paise: number;
+  wastageBp: number;
+  ghatLimitMg: number;
+  ghatPenalty: boolean;
+  updatedAt: Date;
+};
+
 export type AttemptDoc = { ip: string; at: Date };
 
 const globalForMongo = globalThis as unknown as {
@@ -90,6 +158,12 @@ async function ensureIndexes(db: Db): Promise<void> {
     db.collection("gold").createIndex({ kind: 1, date: -1 }),
     db.collection("money").createIndex({ partyId: 1, date: -1 }),
     db.collection("expenses").createIndex({ date: -1 }),
+    db.collection("orders").createIndex({ date: -1 }),
+    db.collection("orders").createIndex({ deliveredAt: -1 }),
+    db.collection("orders").createIndex({ status: 1, no: -1 }),
+    db.collection("ghat").createIndex({ orderId: 1, date: -1 }),
+    db.collection("upad").createIndex({ karigarId: 1, date: -1 }),
+    db.collection("salary").createIndex({ karigarId: 1, fromMonth: -1 }),
     // MongoDB itself removes old failed-PIN records after 15 minutes
     db
       .collection("login_attempts")
@@ -118,6 +192,11 @@ export async function collections() {
     gold: db.collection<GoldDoc>("gold"),
     money: db.collection<MoneyDoc>("money"),
     expenses: db.collection<ExpenseDoc>("expenses"),
+    orders: db.collection<OrderDoc>("orders"),
+    ghat: db.collection<GhatDoc>("ghat"),
+    upad: db.collection<UpadDoc>("upad"),
+    salary: db.collection<SalaryDoc>("salary"),
+    settings: db.collection<SettingsDoc>("settings"),
     attempts: db.collection<AttemptDoc>("login_attempts"),
   };
 }

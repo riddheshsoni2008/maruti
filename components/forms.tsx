@@ -3,12 +3,25 @@
 import { useActionState, useState, useTransition } from "react";
 import {
   addExpense,
+  addGhat,
   addGold,
   addMoney,
+  addOrder,
   addParty,
+  addUpad,
+  saveSettings,
+  setOrderStatus,
+  setSalary,
   type DeleteResult,
   type FormState,
 } from "@/app/actions";
+import {
+  ghatLevelOf,
+  ghatLimitOf,
+  orderMath,
+  parseUnits,
+} from "@/lib/calc";
+import { grams, plain } from "@/lib/format";
 
 const START: FormState = { n: 0 };
 
@@ -402,6 +415,640 @@ export function PartyForm({
       </div>
       <ErrorLine state={state} />
     </form>
+  );
+}
+
+/* ---------- Orders ---------- */
+
+type Opt = { id: string; name: string };
+
+const ITEMS = [
+  "Haar", "Butti", "Jhumar", "Chain", "Anguthi",
+  "Kangan", "Mangalsutra", "Payal", "Bali", "Pendant",
+];
+
+function OrderFields({
+  values,
+  clients,
+  karigars,
+  today,
+  wastage,
+  ghatLimitMg,
+}: {
+  values: Values;
+  clients: Opt[];
+  karigars: Opt[];
+  today: string;
+  /** default wastage, as typed: "3.5" */
+  wastage: string;
+  ghatLimitMg: number;
+}) {
+  const [w, setW] = useState(values?.weight ?? "");
+  const [t, setT] = useState(values?.touch ?? "");
+  const [wp, setWp] = useState(values?.wastage ?? wastage);
+
+  const weightMg = parseUnits(w, 3);
+  const touchBp = parseUnits(t, 2);
+  const wastageBp = wp.trim() === "" ? 0 : parseUnits(wp, 2);
+  const ok =
+    weightMg !== null && weightMg > 0 &&
+    touchBp !== null && touchBp > 0 &&
+    wastageBp !== null && touchBp + wastageBp <= 10_000;
+  const m = ok
+    ? orderMath({ weightMg, touchBp, wastageBp }, 0, ghatLimitMg)
+    : null;
+
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+      <div className="sm:col-span-2">
+        <label className="label" htmlFor="o-client">
+          Client
+        </label>
+        <select
+          id="o-client"
+          name="clientId"
+          className="input"
+          required
+          defaultValue={values?.clientId ?? clients[0]?.id ?? ""}
+        >
+          {clients.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="sm:col-span-2">
+        <label className="label" htmlFor="o-karigar">
+          Karigar
+        </label>
+        <select
+          id="o-karigar"
+          name="karigarId"
+          className="input"
+          required
+          defaultValue={values?.karigarId ?? karigars[0]?.id ?? ""}
+        >
+          {karigars.map((k) => (
+            <option key={k.id} value={k.id}>
+              {k.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="col-span-2 sm:col-span-2">
+        <label className="label" htmlFor="o-item">
+          Item
+        </label>
+        <input
+          id="o-item"
+          name="item"
+          className="input"
+          list="o-items"
+          maxLength={60}
+          autoComplete="off"
+          placeholder="Haar, butti, jhumar…"
+          required
+          defaultValue={values?.item ?? ""}
+        />
+        <datalist id="o-items">
+          {ITEMS.map((i) => (
+            <option key={i} value={i} />
+          ))}
+        </datalist>
+      </div>
+      <div className="sm:col-span-2">
+        <label className="label" htmlFor="o-weight">
+          Weight (g)
+        </label>
+        <input
+          id="o-weight"
+          name="weight"
+          className="input"
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder="100.000"
+          required
+          defaultValue={values?.weight ?? ""}
+          onChange={(e) => setW(e.target.value)}
+        />
+      </div>
+      <div>
+        <label className="label" htmlFor="o-touch">
+          Touch
+        </label>
+        <input
+          id="o-touch"
+          name="touch"
+          className="input"
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder="92"
+          required
+          defaultValue={values?.touch ?? ""}
+          onChange={(e) => setT(e.target.value)}
+        />
+      </div>
+      <div>
+        <label className="label" htmlFor="o-wastage">
+          Wastage (%)
+        </label>
+        <input
+          id="o-wastage"
+          name="wastage"
+          className="input"
+          inputMode="decimal"
+          autoComplete="off"
+          defaultValue={values?.wastage ?? wastage}
+          onChange={(e) => setWp(e.target.value)}
+        />
+      </div>
+      <div className="sm:col-span-2">
+        <label className="label" htmlFor="o-date">
+          Order date
+        </label>
+        <input
+          id="o-date"
+          name="date"
+          type="date"
+          className="input"
+          required
+          defaultValue={values?.date || today}
+        />
+      </div>
+      <div className="col-span-2 sm:col-span-4">
+        <label className="label" htmlFor="o-note">
+          Note
+        </label>
+        <input
+          id="o-note"
+          name="note"
+          className="input"
+          maxLength={200}
+          autoComplete="off"
+          placeholder="Optional"
+          defaultValue={values?.note ?? ""}
+        />
+      </div>
+      <div className="col-span-2 sm:col-span-2">
+        <span className="label">Fine to take from client</span>
+        <div className="flex min-h-[38px] items-center text-sm tabular-nums">
+          {m && touchBp !== null && wastageBp !== null ? (
+            <span>
+              <span className="font-medium">{grams(m.totalMg)}</span>
+              <span className="ml-1.5 text-xs text-muted">
+                {grams(m.fineMg)} + {grams(m.wastageMg)} wastage ({plain(touchBp)}{" "}
+                to {plain(touchBp + wastageBp)}) · ghat limit {m.limitMg} mg
+              </span>
+            </span>
+          ) : (
+            "—"
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function OrderForm({
+  clients,
+  karigars,
+  today,
+  wastage,
+  ghatLimitMg,
+}: {
+  clients: Opt[];
+  karigars: Opt[];
+  today: string;
+  wastage: string;
+  ghatLimitMg: number;
+}) {
+  const [state, action, pending] = useActionState(addOrder, START);
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => pending && e.preventDefault()}
+      className="card p-4"
+    >
+      <OrderFields
+        key={state.n}
+        values={state.values}
+        clients={clients}
+        karigars={karigars}
+        today={today}
+        wastage={wastage}
+        ghatLimitMg={ghatLimitMg}
+      />
+      <div className="mt-4 flex justify-end">
+        <Submit pending={pending}>Add order</Submit>
+      </div>
+      <ErrorLine state={state} />
+    </form>
+  );
+}
+
+function GhatFields({
+  values,
+  today,
+  weightMg,
+  ghatLimitMg,
+  ghatSoFarMg,
+}: {
+  values: Values;
+  today: string;
+  weightMg: number;
+  ghatLimitMg: number;
+  ghatSoFarMg: number;
+}) {
+  const [mg, setMg] = useState(values?.mg ?? "");
+  const add = /^\d{1,7}$/.test(mg.trim()) ? Number(mg.trim()) : null;
+  const limit = ghatLimitOf(weightMg, ghatLimitMg);
+  const total = add === null ? null : ghatSoFarMg + add;
+  const level = total === null ? "ok" : ghatLevelOf(total, limit);
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+      <div className="sm:col-span-1">
+        <label className="label" htmlFor="gh-mg">
+          Ghat (mg)
+        </label>
+        <input
+          id="gh-mg"
+          name="mg"
+          className="input"
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="50"
+          required
+          defaultValue={values?.mg ?? ""}
+          onChange={(e) => setMg(e.target.value)}
+        />
+      </div>
+      <div className="sm:col-span-2">
+        <label className="label" htmlFor="gh-date">
+          Date
+        </label>
+        <input
+          id="gh-date"
+          name="date"
+          type="date"
+          className="input"
+          required
+          defaultValue={values?.date || today}
+        />
+      </div>
+      <div className="col-span-2 sm:col-span-3">
+        <label className="label" htmlFor="gh-note">
+          Note
+        </label>
+        <input
+          id="gh-note"
+          name="note"
+          className="input"
+          maxLength={200}
+          autoComplete="off"
+          placeholder="Optional"
+          defaultValue={values?.note ?? ""}
+        />
+      </div>
+      {total !== null && (
+        <p
+          className={`col-span-2 text-sm sm:col-span-6 ${
+            level === "red" ? "text-neg" : level === "amber" ? "text-warn" : "text-muted"
+          }`}
+        >
+          After this entry: {total} mg of {limit} mg.
+          {level === "red" && ` That is ${total - limit} mg over the limit.`}
+          {level === "amber" && " That is above 80% of the limit."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function GhatForm({
+  orderId,
+  today,
+  weightMg,
+  ghatLimitMg,
+  ghatSoFarMg,
+}: {
+  orderId: string;
+  today: string;
+  weightMg: number;
+  ghatLimitMg: number;
+  ghatSoFarMg: number;
+}) {
+  const [state, action, pending] = useActionState(addGhat, START);
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => pending && e.preventDefault()}
+      className="card p-4"
+    >
+      <input type="hidden" name="orderId" value={orderId} />
+      <GhatFields
+        key={state.n}
+        values={state.values}
+        today={today}
+        weightMg={weightMg}
+        ghatLimitMg={ghatLimitMg}
+        ghatSoFarMg={ghatSoFarMg}
+      />
+      <div className="mt-4 flex justify-end">
+        <button type="submit" className="btn h-11 w-full text-base sm:w-auto" disabled={pending}>
+          {pending ? "Saving…" : "+ Add ghat"}
+        </button>
+      </div>
+      <ErrorLine state={state} />
+    </form>
+  );
+}
+
+export function OrderStatusForm({
+  orderId,
+  status,
+  deliveredAt,
+  today,
+  inLedger,
+  ledgerText,
+}: {
+  orderId: string;
+  status: string;
+  deliveredAt: string | null;
+  today: string;
+  /** the delivery is already in the client's gold account */
+  inLedger: boolean;
+  /** "95.500 g" — what would be written to the client's account */
+  ledgerText: string;
+}) {
+  const [state, action, pending] = useActionState(setOrderStatus, START);
+  const [picked, setPicked] = useState(state.values?.status ?? status);
+  const done = picked === "delivered" || picked === "closed";
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => pending && e.preventDefault()}
+      className="card p-4"
+    >
+      <input type="hidden" name="orderId" value={orderId} />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+        <div className="sm:col-span-2">
+          <label className="label" htmlFor="os-status">
+            Status
+          </label>
+          <select
+            id="os-status"
+            name="status"
+            className="input"
+            value={picked}
+            onChange={(e) => setPicked(e.target.value)}
+          >
+            <option value="open">Open</option>
+            <option value="working">In progress</option>
+            <option value="delivered">Delivered</option>
+            <option value="closed">Closed</option>
+          </select>
+        </div>
+        {done && (
+          <div className="sm:col-span-2">
+            <label className="label" htmlFor="os-date">
+              Delivery date
+            </label>
+            <input
+              id="os-date"
+              name="deliveredAt"
+              type="date"
+              className="input"
+              required
+              defaultValue={deliveredAt || today}
+            />
+          </div>
+        )}
+        <div className="col-span-2 flex items-end justify-end sm:col-span-2">
+          <Submit pending={pending}>Save status</Submit>
+        </div>
+        {done && !inLedger && (
+          <label className="col-span-2 flex items-center gap-2 text-sm sm:col-span-6">
+            <input
+              type="checkbox"
+              name="addToLedger"
+              defaultChecked
+              className="h-4 w-4 accent-[var(--accent)]"
+            />
+            Add {ledgerText} fine (with wastage) to the client&apos;s gold account
+          </label>
+        )}
+      </div>
+      <ErrorLine state={state} />
+    </form>
+  );
+}
+
+/* ---------- Salary and upad ---------- */
+
+export function UpadForm({ karigarId, today }: { karigarId: string; today: string }) {
+  const [state, action, pending] = useActionState(addUpad, START);
+  const v = state.values;
+  const id = `u-${karigarId}`;
+  return (
+    <form action={action} onSubmit={(e) => pending && e.preventDefault()}>
+      <input type="hidden" name="karigarId" value={karigarId} />
+      <div key={state.n} className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+        <div>
+          <label className="label" htmlFor={`${id}-amount`}>
+            Upad (₹)
+          </label>
+          <input
+            id={`${id}-amount`}
+            name="amount"
+            className="input"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0"
+            required
+            defaultValue={v?.amount ?? ""}
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="label" htmlFor={`${id}-date`}>
+            Date
+          </label>
+          <input
+            id={`${id}-date`}
+            name="date"
+            type="date"
+            className="input"
+            required
+            defaultValue={v?.date || today}
+          />
+        </div>
+        <div className="col-span-2 sm:col-span-2">
+          <label className="label" htmlFor={`${id}-note`}>
+            Note
+          </label>
+          <input
+            id={`${id}-note`}
+            name="note"
+            className="input"
+            maxLength={200}
+            autoComplete="off"
+            placeholder="Optional"
+            defaultValue={v?.note ?? ""}
+          />
+        </div>
+        <div className="col-span-2 flex items-end justify-end sm:col-span-1">
+          <Submit pending={pending}>Add upad</Submit>
+        </div>
+      </div>
+      <ErrorLine state={state} />
+    </form>
+  );
+}
+
+export function SalaryForm({
+  karigarId,
+  month,
+  amount,
+}: {
+  karigarId: string;
+  /** the month being viewed, the new salary starts from it */
+  month: string;
+  /** salary in force now, as typed: "20000" */
+  amount: string;
+}) {
+  const [state, action, pending] = useActionState(setSalary, START);
+  const id = `s-${karigarId}`;
+  return (
+    <form action={action} onSubmit={(e) => pending && e.preventDefault()}>
+      <input type="hidden" name="karigarId" value={karigarId} />
+      <div key={state.n} className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+        <div className="sm:col-span-2">
+          <label className="label" htmlFor={`${id}-amount`}>
+            Monthly salary (₹)
+          </label>
+          <input
+            id={`${id}-amount`}
+            name="amount"
+            className="input"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0"
+            defaultValue={state.values?.amount ?? amount}
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="label" htmlFor={`${id}-from`}>
+            From month
+          </label>
+          <input
+            id={`${id}-from`}
+            name="fromMonth"
+            type="month"
+            className="input"
+            required
+            defaultValue={state.values?.fromMonth ?? month}
+          />
+        </div>
+        <div className="col-span-2 flex items-end justify-end sm:col-span-2">
+          <Submit pending={pending}>Save salary</Submit>
+        </div>
+      </div>
+      <ErrorLine state={state} />
+    </form>
+  );
+}
+
+/* ---------- Settings ---------- */
+
+export function SettingsForm({
+  goldRate,
+  wastage,
+  ghatLimit,
+  ghatPenalty,
+}: {
+  goldRate: string;
+  wastage: string;
+  ghatLimit: string;
+  ghatPenalty: boolean;
+}) {
+  const [state, action, pending] = useActionState(saveSettings, START);
+  const v = state.values;
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => pending && e.preventDefault()}
+      className="card p-4"
+    >
+      <div key={state.n} className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+        <div className="col-span-2 sm:col-span-2">
+          <label className="label" htmlFor="st-rate">
+            Gold rate (₹ per 10 g)
+          </label>
+          <input
+            id="st-rate"
+            name="goldRate"
+            className="input"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0"
+            defaultValue={v?.goldRate ?? goldRate}
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="label" htmlFor="st-wastage">
+            Default wastage (%)
+          </label>
+          <input
+            id="st-wastage"
+            name="wastage"
+            className="input"
+            inputMode="decimal"
+            autoComplete="off"
+            defaultValue={v?.wastage ?? wastage}
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="label" htmlFor="st-limit">
+            Ghat limit (mg per 100 g)
+          </label>
+          <input
+            id="st-limit"
+            name="ghatLimit"
+            className="input"
+            inputMode="numeric"
+            autoComplete="off"
+            required
+            defaultValue={v?.ghatLimit ?? ghatLimit}
+          />
+        </div>
+        <label className="col-span-2 flex items-center gap-2 text-sm sm:col-span-4">
+          <input
+            type="checkbox"
+            name="ghatPenalty"
+            defaultChecked={v ? v.ghatPenalty === "on" : ghatPenalty}
+            className="h-4 w-4 accent-[var(--accent)]"
+          />
+          Cut ghat above the limit from the karigar&apos;s salary
+        </label>
+        <div className="col-span-2 flex items-end justify-end sm:col-span-2">
+          <Submit pending={pending}>Save</Submit>
+        </div>
+      </div>
+      {state.n > 0 && !state.error && (
+        <p role="status" className="mt-3 text-sm text-pos">
+          Saved.
+        </p>
+      )}
+      <ErrorLine state={state} />
+    </form>
+  );
+}
+
+export function PrintButton() {
+  return (
+    <button type="button" className="btn-quiet print:hidden" onClick={() => window.print()}>
+      Print
+    </button>
   );
 }
 
