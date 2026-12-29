@@ -305,6 +305,60 @@ body {
   initial-value: 0;
 }
 
+/* Desktop collapsible left sidebar (open by default, toggled via html[data-sidebar]) */
+.header-brand-desktop {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .desktop-sidebar {
+    position: sticky;
+    top: 0;
+    height: 100svh;
+    width: 15rem;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .desktop-sidebar-inner {
+    width: 15rem;
+    height: 100%;
+    transform: translateX(0);
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .desktop-sidebar {
+      transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .desktop-sidebar-inner {
+      transition:
+        transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 180ms ease;
+    }
+  }
+
+  [data-sidebar="collapsed"] .desktop-sidebar {
+    width: 0;
+    border-right-width: 0;
+  }
+
+  [data-sidebar="collapsed"] .desktop-sidebar-inner {
+    transform: translateX(-100%);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  [data-sidebar="collapsed"] .header-brand-desktop {
+    display: inline-flex;
+  }
+}
+
+.drawer-sheet nav a,
+.drawer-sheet ul a {
+  min-height: 44px;
+}
+
 /* Mobile-friendly touch targets on narrow viewports */
 @media (max-width: 639px) {
   .input,
