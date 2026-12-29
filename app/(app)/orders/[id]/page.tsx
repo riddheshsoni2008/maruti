@@ -2,7 +2,12 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { deleteGhat, deleteOrder } from "@/app/actions";
-import { DeleteButton, GhatForm, OrderStatusForm } from "@/components/forms";
+import {
+  DeleteButton,
+  GhatForm,
+  OrderStatusForm,
+  ProcessGhatForm,
+} from "@/components/forms";
 import {
   Empty,
   GhatBar,
@@ -37,7 +42,7 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const data = await getOrder(id);
   if (!data) notFound();
-  const { order: o, settings, ghat } = data;
+  const { order: o, settings, ghat, processGhat, polish } = data;
   const m = o.math;
 
   return (
@@ -46,7 +51,7 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
         <Link href="/orders" className="text-sm text-muted hover:text-text">
           ← Orders
         </Link>
-        <div className="mt-2 flex items-center justify-between gap-3">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-semibold tracking-tight">
               #{o.no} {o.item}
@@ -83,7 +88,7 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat
           label="Fine to take from client"
           className="col-span-2 border-accent/40 sm:col-span-1"
@@ -91,13 +96,17 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
         >
           <span className="text-accent">{grams(m.totalMg)}</span>
         </Stat>
-        <Stat label="Ghat" sub={`Limit ${m.limitMg} mg`}>
+        <Stat label="Karigar ghat" sub={`Limit ${m.limitMg} mg`}>
           <span className={m.level === "red" ? "text-neg" : m.level === "amber" ? "text-warn" : ""}>
             {m.ghatMg} mg
           </span>
         </Stat>
+        <Stat label="Work / process ghat" sub="Melting, filing, etc.">
+          {m.processGhatMg} mg
+        </Stat>
         <Stat
           label="My gold profit"
+          className="col-span-2 sm:col-span-1"
           sub={
             settings.goldRate10Paise > 0
               ? rupeesSigned(goldValuePaise(m.netMg, settings.goldRate10Paise))
@@ -124,8 +133,9 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
         <Line label={`Ghat limit (${settings.ghatLimitMg} mg per 100 g)`}>
           {grams(m.limitMg)}
         </Line>
-        <Line label="Ghat so far">− {grams(m.ghatMg)}</Line>
-        <Line label="My gold profit (wastage − ghat)" strong>
+        <Line label="Karigar ghat">− {grams(m.ghatMg)}</Line>
+        <Line label="Work / process ghat (separate)">− {grams(m.processGhatMg)}</Line>
+        <Line label="My gold profit (wastage − all ghat)" strong>
           {gramsSigned(m.netMg)}
         </Line>
         {settings.goldRate10Paise > 0 && (
@@ -135,7 +145,7 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
         )}
       </div>
 
-      <SectionTitle>Ghat entries</SectionTitle>
+      <SectionTitle>Karigar ghat entries</SectionTitle>
       <div className="mb-3">
         <GhatBar ghatMg={m.ghatMg} limitMg={m.limitMg} level={m.level} />
       </div>
@@ -148,9 +158,9 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
       />
       <div className="mt-3">
         {ghat.length === 0 ? (
-          <Empty>No ghat entries yet.</Empty>
+          <Empty>No karigar ghat entries yet.</Empty>
         ) : (
-          <TableCard>
+          <TableCard label="Karigar ghat entries">
             <table className="table">
               <thead>
                 <tr>
@@ -176,6 +186,92 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
           </TableCard>
         )}
       </div>
+
+      <SectionTitle>Work / process ghat (separate)</SectionTitle>
+      <p className="-mt-2 mb-3 text-xs text-muted">
+        Small losses during making — e.g. sona galane par 10 mg, filing, soldering, cutting.
+        These are tracked separately and do not count against the karigar&apos;s {settings.ghatLimitMg} mg / 100 g limit.
+      </p>
+      <ProcessGhatForm orderId={o.id} today={data.today} />
+      <div className="mt-3">
+        {processGhat.length === 0 ? (
+          <Empty>No work / process ghat entries yet.</Empty>
+        ) : (
+          <TableCard label="Work and process ghat entries">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Process</th>
+                  <th className="num">Ghat</th>
+                  <th>Note</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {processGhat.map((g) => (
+                  <tr key={g.id}>
+                    <td className="whitespace-nowrap">{niceDate(g.date)}</td>
+                    <td>
+                      <span className="inline-block rounded-md bg-subtle px-2 py-0.5 text-xs">
+                        {g.stage || "Process"}
+                      </span>
+                    </td>
+                    <td className="num font-medium">{g.mg} mg</td>
+                    <td className="text-muted">{g.note}</td>
+                    <td className="num">
+                      <DeleteButton id={g.id} action={deleteGhat} />
+                    </td>
+                  </tr>
+                ))}
+                <tr className="bg-subtle font-medium">
+                  <td colSpan={2}>Total work ghat</td>
+                  <td className="num">{m.processGhatMg} mg</td>
+                  <td colSpan={2} />
+                </tr>
+              </tbody>
+            </table>
+          </TableCard>
+        )}
+      </div>
+
+      {polish.length > 0 && (
+        <>
+          <SectionTitle>Linked polish entries</SectionTitle>
+          <TableCard label="Linked polish entries">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th className="num">Sent → Target</th>
+                  <th className="num">Polish ghat</th>
+                  <th className="num">Return</th>
+                  <th className="num">Net value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {polish.map((p) => (
+                  <tr key={p.id}>
+                    <td className="whitespace-nowrap">
+                      <Link href={`/polish?m=${p.date.slice(0, 7)}`} className="hover:text-accent">
+                        {niceDate(p.date)}
+                      </Link>
+                    </td>
+                    <td className="num whitespace-nowrap">
+                      {grams(p.sentWeightMg)} → {grams(p.targetWeightMg)}
+                    </td>
+                    <td className="num text-neg">− {p.math.ghatMg} mg</td>
+                    <td className="num text-pos">{grams(p.math.effectiveReturnMg)}</td>
+                    <td className="num font-medium">
+                      {rupeesSigned(p.math.netPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableCard>
+        </>
+      )}
 
       <SectionTitle>Status</SectionTitle>
       <OrderStatusForm

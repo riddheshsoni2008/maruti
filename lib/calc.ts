@@ -60,12 +60,17 @@ export type OrderMath = {
   wastageMg: number;
   /** total fine to take from the client = weight x (touch + wastage) / 100 */
   totalMg: number;
+  /** karigar ghat (checked against the per-100g limit) */
   ghatMg: number;
+  /** separate work/process ghat (e.g. sona galana, filing, cutting) */
+  processGhatMg: number;
+  /** karigar ghat + process ghat */
+  totalGhatMg: number;
   limitMg: number;
   level: GhatLevel;
-  /** ghat above the limit */
+  /** karigar ghat above the limit */
   excessMg: number;
-  /** my gold profit = wastage fine - ghat */
+  /** my gold profit = wastage fine - karigar ghat - process ghat */
   netMg: number;
 };
 
@@ -73,19 +78,110 @@ export function orderMath(
   o: { weightMg: number; touchBp: number; wastageBp: number },
   ghatMg: number,
   per100Mg: number,
+  processGhatMg = 0,
 ): OrderMath {
   const fineMg = fineOf(o.weightMg, o.touchBp);
   const wastageMg = wastageFineOf(o.weightMg, o.wastageBp);
   const limitMg = ghatLimitOf(o.weightMg, per100Mg);
+  const totalGhatMg = ghatMg + processGhatMg;
   return {
     fineMg,
     wastageMg,
     totalMg: fineMg + wastageMg,
     ghatMg,
+    processGhatMg,
+    totalGhatMg,
     limitMg,
     level: ghatLevelOf(ghatMg, limitMg),
     excessMg: Math.max(0, ghatMg - limitMg),
-    netMg: wastageMg - ghatMg,
+    netMg: wastageMg - totalGhatMg,
+  };
+}
+
+/* ---------- Polish (palish) maths ---------- */
+
+export type PolishGhatMode = "per100" | "flat";
+
+/** Default polish ghat rate (mg per 100 g). Typical range: 350–400 mg. */
+export const DEFAULT_POLISH_GHAT_MG = 350;
+
+/** Polish wala ghat in mg. "per100" scales on sent weight; "flat" is direct mg. */
+export function polishGhatOf(
+  sentWeightMg: number,
+  mode: PolishGhatMode,
+  valueMg: number,
+): number {
+  if (mode === "flat") return valueMg;
+  return Math.round((sentWeightMg * valueMg) / 100_000);
+}
+
+export type PolishMath = {
+  /** excess gold stripped off during polish = sent - target */
+  excessMg: number;
+  excessFineMg: number;
+  /** polish wala ghat in gross mg */
+  ghatMg: number;
+  /** polish wala ghat in fine mg */
+  ghatFineMg: number;
+  /** expected gross gold back from polish wala = excess - ghat */
+  expectedReturnMg: number;
+  /** expected fine gold back from polish wala */
+  expectedReturnFineMg: number;
+  /** actual return if entered, else expected return */
+  effectiveReturnMg: number;
+  effectiveReturnFineMg: number;
+  /** actual returned - expected (null if pending) */
+  varianceMg: number | null;
+  /** gross value of effective return gold in paise */
+  recoveryPaise: number;
+  /** value of polish ghat loss in paise */
+  ghatLossPaise: number;
+  /** net profit/recovery value in paise = recovery - polish charge */
+  netPaise: number;
+  settled: boolean;
+};
+
+export function polishMath(
+  p: {
+    sentWeightMg: number;
+    targetWeightMg: number;
+    touchBp: number;
+    ghatMode: PolishGhatMode;
+    ghatValueMg: number;
+    returnedWeightMg: number | null;
+    chargePaise: number;
+  },
+  goldRate10Paise: number,
+): PolishMath {
+  const excessMg = p.sentWeightMg - p.targetWeightMg;
+  const ghatMg = polishGhatOf(p.sentWeightMg, p.ghatMode, p.ghatValueMg);
+  const expectedReturnMg = excessMg - ghatMg;
+  const settled = p.returnedWeightMg !== null;
+  const effectiveReturnMg = settled ? p.returnedWeightMg! : expectedReturnMg;
+
+  const excessFineMg = fineOf(excessMg, p.touchBp);
+  const ghatFineMg = fineOf(ghatMg, p.touchBp);
+  const expectedReturnFineMg = fineOf(expectedReturnMg, p.touchBp);
+  const effectiveReturnFineMg = fineOf(effectiveReturnMg, p.touchBp);
+
+  const recoveryPaise = goldValuePaise(effectiveReturnFineMg, goldRate10Paise);
+  const ghatLossPaise = goldValuePaise(ghatFineMg, goldRate10Paise);
+  const netPaise = recoveryPaise - p.chargePaise;
+
+  return {
+    excessMg,
+    excessFineMg,
+    ghatMg,
+    ghatFineMg,
+    expectedReturnMg,
+    expectedReturnFineMg,
+    effectiveReturnMg,
+    effectiveReturnFineMg,
+    varianceMg: settled ? p.returnedWeightMg! - expectedReturnMg : null,
+    recoveryPaise,
+    ghatLossPaise,
+    netPaise,
+    settled,
   };
 }
 

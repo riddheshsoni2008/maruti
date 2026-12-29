@@ -746,6 +746,7 @@ export function GhatForm({
       className="card p-4"
     >
       <input type="hidden" name="orderId" value={orderId} />
+      <input type="hidden" name="kind" value="karigar" />
       <GhatFields
         key={state.n}
         values={state.values}
@@ -756,7 +757,157 @@ export function GhatForm({
       />
       <div className="mt-4 flex justify-end">
         <button type="submit" className="btn h-11 w-full text-base sm:w-auto" disabled={pending}>
-          {pending ? "Saving…" : "+ Add ghat"}
+          {pending ? "Saving…" : "+ Add karigar ghat"}
+        </button>
+      </div>
+      <ErrorLine state={state} />
+    </form>
+  );
+}
+
+const PROCESS_STAGES = [
+  "Sona galana",
+  "Filing / Reti",
+  "Soldering / Tankai",
+  "Cutting",
+  "Setting",
+  "Buffing / Polish",
+];
+
+const PROCESS_MG_PRESETS = [10, 20, 50];
+
+function ProcessGhatFields({
+  values,
+  today,
+}: {
+  values: Values;
+  today: string;
+}) {
+  const [stage, setStage] = useState(values?.stage ?? "Sona galana");
+  const [mg, setMg] = useState(values?.mg ?? "");
+
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+      <div className="col-span-2 sm:col-span-2">
+        <label className="label" htmlFor="pg-stage">
+          Work / process
+        </label>
+        <input
+          id="pg-stage"
+          name="stage"
+          className="input"
+          list="pg-stages"
+          maxLength={40}
+          autoComplete="off"
+          placeholder="Sona galana, filing…"
+          required
+          value={stage}
+          onChange={(e) => setStage(e.target.value)}
+        />
+        <datalist id="pg-stages">
+          {PROCESS_STAGES.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {PROCESS_STAGES.slice(0, 4).map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setStage(s)}
+              className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${
+                stage === s
+                  ? "border-accent bg-accent-soft text-accent font-medium"
+                  : "border-border bg-subtle text-muted hover:text-text"
+              }`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="sm:col-span-1">
+        <label className="label" htmlFor="pg-mg">
+          Ghat (mg)
+        </label>
+        <input
+          id="pg-mg"
+          name="mg"
+          className="input"
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="10"
+          required
+          value={mg}
+          onChange={(e) => setMg(e.target.value)}
+        />
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {PROCESS_MG_PRESETS.map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => setMg(String(p))}
+              className="rounded-md border border-border bg-subtle px-1.5 py-0.5 text-xs text-muted hover:text-text"
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="sm:col-span-1">
+        <label className="label" htmlFor="pg-date">
+          Date
+        </label>
+        <input
+          id="pg-date"
+          name="date"
+          type="date"
+          className="input"
+          required
+          defaultValue={values?.date || today}
+        />
+      </div>
+      <div className="col-span-2 sm:col-span-2">
+        <label className="label" htmlFor="pg-note">
+          Note
+        </label>
+        <input
+          id="pg-note"
+          name="note"
+          className="input"
+          maxLength={200}
+          autoComplete="off"
+          placeholder="Optional detail"
+          defaultValue={values?.note ?? ""}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function ProcessGhatForm({
+  orderId,
+  today,
+}: {
+  orderId: string;
+  today: string;
+}) {
+  const [state, action, pending] = useActionState(addGhat, START);
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => pending && e.preventDefault()}
+      className="card p-4"
+    >
+      <input type="hidden" name="orderId" value={orderId} />
+      <input type="hidden" name="kind" value="process" />
+      <ProcessGhatFields key={state.n} values={state.values} today={today} />
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted">
+          Tracked separately from the karigar&apos;s ghat limit.
+        </p>
+        <button type="submit" className="btn h-11 w-full text-base sm:w-auto" disabled={pending}>
+          {pending ? "Saving…" : "+ Add work ghat"}
         </button>
       </div>
       <ErrorLine state={state} />

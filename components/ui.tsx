@@ -13,8 +13,8 @@ export function PageTitle({
   right?: ReactNode;
 }) {
   return (
-    <div className="mb-5 flex items-end justify-between gap-3">
-      <div>
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         {hint && <p className="mt-1 text-sm text-muted">{hint}</p>}
       </div>
@@ -86,8 +86,23 @@ export function Empty({ children }: { children: ReactNode }) {
   );
 }
 
-export function TableCard({ children }: { children: ReactNode }) {
-  return <div className="card overflow-x-auto">{children}</div>;
+export function TableCard({
+  children,
+  label = "Data table",
+}: {
+  children: ReactNode;
+  label?: string;
+}) {
+  return (
+    <div
+      className="card overflow-x-auto"
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+    >
+      {children}
+    </div>
+  );
 }
 
 export function Loading() {

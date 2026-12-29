@@ -145,9 +145,53 @@ export const orderStatusSchema = z.object({
 
 export const ghatSchema = z.object({
   orderId: objectId,
+  kind: z.enum(["karigar", "process"]).default("karigar"),
+  stage: z.string().trim().max(40, "Stage name is too long").default(""),
   mg: milligrams("ghat", 1),
   date: isoDate,
   note,
+});
+
+export const polishSchema = z.object({
+  orderId: z.string().trim(),
+  item: z.string().trim().min(1, "Enter the item").max(60, "Item is too long"),
+  polisher: z.string().trim().max(60, "Name is too long"),
+  sentWeight: weight,
+  targetWeight: weight,
+  touch,
+  ghatMode: z.enum(["per100", "flat"]),
+  ghatValue: milligrams("polish ghat", 0),
+  returnedWeight: z
+    .string()
+    .trim()
+    .transform((v, ctx) => {
+      if (v === "") return null;
+      const n = toUnits(v, 3);
+      if (n === null || n < 0 || n > 1_000_000_000) {
+        ctx.addIssue({ code: "custom", message: "Enter a valid returned weight" });
+        return z.NEVER;
+      }
+      return n;
+    }),
+  charge: unitsOrZero(2, 100_000_000_000, "polish charge"),
+  date: isoDate,
+  note,
+});
+
+export const polishReturnSchema = z.object({
+  polishId: objectId,
+  returnedWeight: z
+    .string()
+    .trim()
+    .transform((v, ctx) => {
+      if (v === "") return null;
+      const n = toUnits(v, 3);
+      if (n === null || n < 0 || n > 1_000_000_000) {
+        ctx.addIssue({ code: "custom", message: "Enter a valid returned weight" });
+        return z.NEVER;
+      }
+      return n;
+    }),
 });
 
 export const upadSchema = z.object({

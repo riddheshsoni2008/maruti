@@ -16,6 +16,8 @@ import {
   orderSchema,
   orderStatusSchema,
   partySchema,
+  polishReturnSchema,
+  polishSchema,
   salarySchema,
   settingsSchema,
   isoDate,
@@ -373,8 +375,11 @@ export async function deleteOrder(id: string): Promise<DeleteResult> {
   await requireSession();
   const _id = parseId(id);
   if (!_id) return { error: "Not found" };
-  const { orders, ghat } = await collections();
-  await ghat.deleteMany({ orderId: _id });
+  const { orders, ghat, polish } = await collections();
+  await Promise.all([
+    ghat.deleteMany({ orderId: _id }),
+    polish.updateMany({ orderId: _id }, { $set: { orderId: null } }),
+  ]);
   await orders.deleteOne({ _id });
   revalidatePath("/", "layout");
   redirect("/orders");
@@ -385,10 +390,13 @@ export async function addGhat(
   formData: FormData,
 ): Promise<FormState> {
   await requireSession();
-  const values = read(formData, ["orderId", "mg", "date", "note"]);
-  const parsed = ghatSchema.safeParse(values);
+  const values = read(formData, ["orderId", "kind", "stage", "mg", "date", "note"]);
+  const parsed = ghatSchema.safeParse({
+    ...values,
+    kind: values.kind || "karigar",
+  });
   if (!parsed.success) return fail(prev, firstError(parsed.error), values);
-  const { mg, date, note } = parsed.data;
+  const { kind, stage, mg, date, note } = parsed.data;
 
   const { orders, ghat } = await collections();
   const orderId = new ObjectId(parsed.data.orderId);
@@ -399,6 +407,8 @@ export async function addGhat(
     _id: new ObjectId(),
     orderId,
     karigarId: order.karigarId,
+    kind,
+    stage: kind === "process" ? stage : "",
     mg,
     date,
     note,
@@ -413,6 +423,111 @@ export async function deleteGhat(id: string): Promise<DeleteResult> {
   if (!_id) return { error: "Not found" };
   const { ghat } = await collections();
   await ghat.deleteOne({ _id });
+  revalidatePath("/", "layout");
+  return {};
+}
+
+/* ---------- Polish (palish) ---------- */
+
+export async function addPolish(
+  prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await requireSession();
+  const values = read(formData, [
+    "orderId",
+    "item",
+    "polisher",
+    "sentWeight",
+    "targetWeight",
+    "touch",
+    "ghatMode",
+    "ghatValue",
+    "returnedWeight",
+    "charge",
+    "date",
+    "note",
+  ]);
+  const parsed = polishSchema.safeParse(values);
+  if (!parsed.success) return fail(prev, firstError(parsed.error), values);
+
+  const {
+    item,
+    polisher,
+    sentWeight,
+    targetWeight,
+    touch,
+    ghatMode,
+    ghatValue,
+    returnedWeight,
+    charge,
+    date,
+    note,
+  } = parsed.data;
+
+  if (sentWeight < targetWeight) {
+    return fail(prev, "Sent weight must be greater than or equal to target weight", values);
+  }
+
+  let orderId: ObjectId | null = null;
+  if (parsed.data.orderId) {
+    orderId = parseId(parsed.data.orderId);
+    if (!orderId) return fail(prev, "Invalid order selected", values);
+    const { orders } = await collections();
+    const exists = await orders.findOne({ _id: orderId }, { projection: { _id: 1 } });
+    if (!exists) return fail(prev, "Order not found", values);
+  }
+
+  const { polish } = await collections();
+  await polish.insertOne({
+    _id: new ObjectId(),
+    orderId,
+    item,
+    polisher,
+    sentWeightMg: sentWeight,
+    targetWeightMg: targetWeight,
+    touchBp: touch,
+    ghatMode,
+    ghatValueMg: ghatValue,
+    returnedWeightMg: returnedWeight,
+    chargePaise: charge,
+    date,
+    note,
+    createdAt: new Date(),
+  });
+  return done(prev, {
+    date,
+    touch: values.touch,
+    ghatMode: values.ghatMode,
+    ghatValue: values.ghatValue,
+    polisher: values.polisher,
+  });
+}
+
+export async function updatePolishReturn(
+  prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await requireSession();
+  const values = read(formData, ["polishId", "returnedWeight"]);
+  const parsed = polishReturnSchema.safeParse(values);
+  if (!parsed.success) return fail(prev, firstError(parsed.error), values);
+
+  const { polish } = await collections();
+  const _id = new ObjectId(parsed.data.polishId);
+  await polish.updateOne(
+    { _id },
+    { $set: { returnedWeightMg: parsed.data.returnedWeight } },
+  );
+  return done(prev);
+}
+
+export async function deletePolish(id: string): Promise<DeleteResult> {
+  await requireSession();
+  const _id = parseId(id);
+  if (!_id) return { error: "Not found" };
+  const { polish } = await collections();
+  await polish.deleteOne({ _id });
   revalidatePath("/", "layout");
   return {};
 }

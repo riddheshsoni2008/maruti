@@ -1,14 +1,22 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { deleteGold, deleteMoney, deleteParty } from "@/app/actions";
-import { getParty, listParties, LIST_LIMIT, type GoldRow } from "@/lib/data";
-import { PARTY_PATH, type Dir, type PartyType } from "@/lib/db";
+import {
+  getKarigarActiveWork,
+  getParty,
+  listParties,
+  LIST_LIMIT,
+  type GoldRow,
+} from "@/lib/data";
+import { ORDER_STATUS_LABEL, PARTY_PATH, type Dir, type PartyType } from "@/lib/db";
 import { grams, niceDate, rupees, touch } from "@/lib/format";
 import { DeleteButton, GoldForm, MoneyForm } from "./forms";
 import {
   Balance,
   DirTag,
   Empty,
+  GhatBar,
+  LevelTag,
   SectionTitle,
   Stat,
   TableCard,
@@ -154,6 +162,8 @@ export async function PartyDetail({
   const { id } = await params;
   const party = await getParty(id, type);
   if (!party) notFound();
+  const activeWork =
+    type === "karigar" ? await getKarigarActiveWork(id) : null;
 
   const { plural, gold: words, money: moneyWords } = WORDS[type];
   const [gold1, gold2] = pair(words);
@@ -171,7 +181,7 @@ export async function PartyDetail({
         >
           ← {plural}
         </Link>
-        <div className="mt-2 flex items-center justify-between gap-3">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-semibold tracking-tight">
               {party.name}
@@ -204,6 +214,119 @@ export async function PartyDetail({
           )}
         </Stat>
       </div>
+
+      {activeWork && (
+        <>
+          <SectionTitle>
+            Running work &amp; ghat ({activeWork.settings.ghatLimitMg} mg per 100 g)
+          </SectionTitle>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <Stat
+              label="Running work"
+              sub={`${activeWork.stats.activeOrders} active order${activeWork.stats.activeOrders === 1 ? "" : "s"}`}
+            >
+              {grams(activeWork.stats.activeWeightMg)}
+            </Stat>
+            <Stat
+              label="Allowed ghat"
+              sub={`On active work only`}
+            >
+              {activeWork.stats.allowedGhatMg} mg
+            </Stat>
+            <Stat
+              label="Active ghat used"
+              className="col-span-2 sm:col-span-1"
+              sub={
+                activeWork.stats.excessMg > 0
+                  ? `${activeWork.stats.excessMg} mg over limit`
+                  : `${activeWork.stats.allowedGhatMg - activeWork.stats.usedGhatMg} mg remaining`
+              }
+            >
+              <span
+                className={
+                  activeWork.stats.level === "red"
+                    ? "text-neg"
+                    : activeWork.stats.level === "amber"
+                      ? "text-warn"
+                      : ""
+                }
+              >
+                {activeWork.stats.usedGhatMg} mg
+              </span>
+            </Stat>
+          </div>
+          <div className="mt-3">
+            <GhatBar
+              ghatMg={activeWork.stats.usedGhatMg}
+              limitMg={activeWork.stats.allowedGhatMg}
+              level={activeWork.stats.level}
+            />
+          </div>
+          <p className="mt-2 text-xs text-muted">
+            Calculated only on open / in-progress orders (
+            {grams(activeWork.stats.activeWeightMg)} ×{" "}
+            {activeWork.settings.ghatLimitMg} mg ÷ 100 g).
+            {activeWork.stats.deliveredCount > 0 &&
+              ` ${activeWork.stats.deliveredCount} delivered/closed order${activeWork.stats.deliveredCount === 1 ? "" : "s"} excluded.`}
+          </p>
+          {activeWork.orders.length > 0 && (
+            <div className="mt-3">
+              <TableCard label="Karigar running orders">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Order</th>
+                      <th>Status</th>
+                      <th className="num">Weight</th>
+                      <th className="num">Allowed ghat</th>
+                      <th className="num">Used ghat</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeWork.orders.map((o) => (
+                      <tr key={o.id}>
+                        <td>
+                          <Link
+                            href={`/orders/${o.id}`}
+                            className="font-medium hover:text-accent"
+                          >
+                            #{o.no} {o.item}
+                          </Link>
+                          <div className="text-xs text-muted">{o.clientName}</div>
+                        </td>
+                        <td className="text-muted whitespace-nowrap">
+                          {ORDER_STATUS_LABEL[o.status]}
+                        </td>
+                        <td className="num">{grams(o.weightMg)}</td>
+                        <td className="num text-muted">{o.math.limitMg} mg</td>
+                        <td className="num">
+                          <span
+                            className={
+                              o.math.level === "red"
+                                ? "font-medium text-neg"
+                                : o.math.level === "amber"
+                                  ? "font-medium text-warn"
+                                  : ""
+                            }
+                          >
+                            {o.math.ghatMg} mg
+                          </span>{" "}
+                          <LevelTag level={o.math.level} />
+                          {o.math.processGhatMg > 0 && (
+                            <div className="text-xs text-muted">
+                              + {o.math.processGhatMg} mg work
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableCard>
+            </div>
+          )}
+        </>
+      )}
 
       <SectionTitle>Gold</SectionTitle>
       <GoldForm

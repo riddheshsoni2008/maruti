@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 import {
   collections,
   type Dir,
+  type GhatKind,
   type OrderDoc,
   type OrderStatus,
   type PartyType,
@@ -11,10 +12,16 @@ import { requireSession } from "./session";
 import { todayIST } from "./format";
 import {
   DEFAULT_SETTINGS,
+  ghatLevelOf,
+  ghatLimitOf,
   goldValuePaise,
   orderMath,
+  polishMath,
   salaryPayable,
+  type GhatLevel,
   type OrderMath,
+  type PolishGhatMode,
+  type PolishMath,
   type Settings,
 } from "./calc";
 
@@ -357,7 +364,43 @@ export type OrderRow = {
   math: OrderMath;
 };
 
-export type GhatRow = { id: string; mg: number; date: string; note: string };
+export type GhatRow = {
+  id: string;
+  kind: GhatKind;
+  stage: string;
+  mg: number;
+  date: string;
+  note: string;
+};
+
+export type PolishRow = {
+  id: string;
+  orderId: string | null;
+  orderLabel: string | null;
+  item: string;
+  polisher: string;
+  sentWeightMg: number;
+  targetWeightMg: number;
+  touchBp: number;
+  ghatMode: PolishGhatMode;
+  ghatValueMg: number;
+  returnedWeightMg: number | null;
+  chargePaise: number;
+  date: string;
+  note: string;
+  math: PolishMath;
+};
+
+export type KarigarActiveStats = {
+  activeOrders: number;
+  activeWeightMg: number;
+  allowedGhatMg: number;
+  usedGhatMg: number;
+  processGhatMg: number;
+  excessMg: number;
+  level: GhatLevel;
+  deliveredCount: number;
+};
 
 export type Option = { id: string; name: string };
 
@@ -385,16 +428,33 @@ async function orderRows(
   ];
   const [ghatSums, names] = await Promise.all([
     ghat
-      .aggregate<{ _id: ObjectId; mg: number }>([
+      .aggregate<{ _id: { orderId: ObjectId; kind: GhatKind }; mg: number }>([
         { $match: { orderId: { $in: docs.map((d) => d._id) } } },
-        { $group: { _id: "$orderId", mg: { $sum: "$mg" } } },
+        {
+          $group: {
+            _id: {
+              orderId: "$orderId",
+              kind: { $ifNull: ["$kind", "karigar"] },
+            },
+            mg: { $sum: "$mg" },
+          },
+        },
       ])
       .toArray(),
     parties
       .find({ _id: { $in: partyIds } }, { projection: { name: 1 } })
       .toArray(),
   ]);
-  const ghatOf = new Map(ghatSums.map((r) => [String(r._id), r.mg]));
+  const ghatOf = new Map<string, number>();
+  const processGhatOf = new Map<string, number>();
+  for (const r of ghatSums) {
+    const key = String(r._id.orderId);
+    if (r._id.kind === "process") {
+      processGhatOf.set(key, (processGhatOf.get(key) ?? 0) + r.mg);
+    } else {
+      ghatOf.set(key, (ghatOf.get(key) ?? 0) + r.mg);
+    }
+  }
   const nameOf = new Map(names.map((p) => [String(p._id), p.name]));
 
   return docs.map((d) => {
@@ -415,7 +475,12 @@ async function orderRows(
       deliveredAt: d.deliveredAt,
       inLedger: d.ledgerGoldId !== null,
       note: d.note,
-      math: orderMath(d, ghatOf.get(id) ?? 0, settings.ghatLimitMg),
+      math: orderMath(
+        d,
+        ghatOf.get(id) ?? 0,
+        settings.ghatLimitMg,
+        processGhatOf.get(id) ?? 0,
+      ),
     };
   });
 }
@@ -461,23 +526,244 @@ export async function getOrder(id: string) {
   if (!ObjectId.isValid(id)) return null;
   const _id = new ObjectId(id);
   const settings = await readSettings();
-  const { ghat } = await collections();
-  const [rows, ghatDocs] = await Promise.all([
+  const { ghat, polish } = await collections();
+  const [rows, ghatDocs, polishDocs] = await Promise.all([
     orderRows({ _id }, settings),
     ghat.find({ orderId: _id }).sort({ date: -1, createdAt: -1 }).toArray(),
+    polish.find({ orderId: _id }).sort({ date: -1, createdAt: -1 }).toArray(),
   ]);
   const order = rows[0];
   if (!order) return null;
+  const allGhat = ghatDocs.map<GhatRow>((g) => ({
+    id: String(g._id),
+    kind: g.kind === "process" ? "process" : "karigar",
+    stage: g.stage ?? "",
+    mg: g.mg,
+    date: g.date,
+    note: g.note,
+  }));
   return {
     order,
     settings,
     today: todayIST(),
-    ghat: ghatDocs.map<GhatRow>((g) => ({
-      id: String(g._id),
-      mg: g.mg,
-      date: g.date,
-      note: g.note,
+    ghat: allGhat.filter((g) => g.kind === "karigar"),
+    processGhat: allGhat.filter((g) => g.kind === "process"),
+    polish: polishDocs.map<PolishRow>((p) => ({
+      id: String(p._id),
+      orderId: String(_id),
+      orderLabel: `#${order.no} ${order.item}`,
+      item: p.item,
+      polisher: p.polisher,
+      sentWeightMg: p.sentWeightMg,
+      targetWeightMg: p.targetWeightMg,
+      touchBp: p.touchBp,
+      ghatMode: p.ghatMode,
+      ghatValueMg: p.ghatValueMg,
+      returnedWeightMg: p.returnedWeightMg,
+      chargePaise: p.chargePaise,
+      date: p.date,
+      note: p.note,
+      math: polishMath(p, settings.goldRate10Paise),
     })),
+  };
+}
+
+/* ---------- Karigar active work & ghat (excludes delivered/closed) ---------- */
+
+export async function getKarigarListWithWork() {
+  await requireSession();
+  const settings = await readSettings();
+  const [karigars, activeOrders, deliveredCounts] = await Promise.all([
+    allParties("karigar"),
+    orderRows({ status: { $in: ["open", "working"] } }, settings),
+    (await collections()).orders
+      .aggregate<{ _id: ObjectId; count: number }>([
+        { $match: { status: { $in: ["delivered", "closed"] } } },
+        { $group: { _id: "$karigarId", count: { $sum: 1 } } },
+      ])
+      .toArray(),
+  ]);
+  const deliveredMap = new Map(deliveredCounts.map((r) => [String(r._id), r.count]));
+  const rows = karigars.map((k) => {
+    const mine = activeOrders.filter((o) => o.karigarId === k.id);
+    const activeWeightMg = mine.reduce((t, o) => t + o.weightMg, 0);
+    const allowedGhatMg = ghatLimitOf(activeWeightMg, settings.ghatLimitMg);
+    const usedGhatMg = mine.reduce((t, o) => t + o.math.ghatMg, 0);
+    const processGhatMg = mine.reduce((t, o) => t + o.math.processGhatMg, 0);
+    const active: KarigarActiveStats = {
+      activeOrders: mine.length,
+      activeWeightMg,
+      allowedGhatMg,
+      usedGhatMg,
+      processGhatMg,
+      excessMg: Math.max(0, usedGhatMg - allowedGhatMg),
+      level: ghatLevelOf(usedGhatMg, allowedGhatMg),
+      deliveredCount: deliveredMap.get(k.id) ?? 0,
+    };
+    return { ...k, active };
+  });
+  return { rows, settings };
+}
+
+export async function getKarigarActiveWork(karigarId: string) {
+  await requireSession();
+  if (!ObjectId.isValid(karigarId)) return null;
+  const _id = new ObjectId(karigarId);
+  const settings = await readSettings();
+  const { orders } = await collections();
+  const [activeOrders, deliveredCount] = await Promise.all([
+    orderRows({ karigarId: _id, status: { $in: ["open", "working"] } }, settings),
+    orders.countDocuments({
+      karigarId: _id,
+      status: { $in: ["delivered", "closed"] },
+    }),
+  ]);
+  const activeWeightMg = activeOrders.reduce((t, o) => t + o.weightMg, 0);
+  const allowedGhatMg = ghatLimitOf(activeWeightMg, settings.ghatLimitMg);
+  const usedGhatMg = activeOrders.reduce((t, o) => t + o.math.ghatMg, 0);
+  const processGhatMg = activeOrders.reduce((t, o) => t + o.math.processGhatMg, 0);
+  return {
+    settings,
+    orders: activeOrders,
+    stats: {
+      activeOrders: activeOrders.length,
+      activeWeightMg,
+      allowedGhatMg,
+      usedGhatMg,
+      processGhatMg,
+      excessMg: Math.max(0, usedGhatMg - allowedGhatMg),
+      level: ghatLevelOf(usedGhatMg, allowedGhatMg),
+      deliveredCount,
+    } satisfies KarigarActiveStats,
+  };
+}
+
+/* ---------- Polish (palish) section ---------- */
+
+export type PolishOrderOption = {
+  id: string;
+  no: number;
+  item: string;
+  weightMg: number;
+  touchBp: number;
+  wastageBp: number;
+  karigarName: string;
+};
+
+export async function getPolishPage(ym: string | undefined) {
+  await requireSession();
+  const today = todayIST();
+  const thisMonth = today.slice(0, 7);
+  const month = validMonth(ym, thisMonth);
+  const settings = await readSettings();
+  const { polish, orders, parties } = await collections();
+
+  const [docs, orderDocs] = await Promise.all([
+    polish
+      .find({ date: { $gte: `${month}-01`, $lte: `${month}-31` } })
+      .sort({ date: -1, createdAt: -1 })
+      .limit(LIST_LIMIT)
+      .toArray(),
+    orders
+      .find({})
+      .sort({ no: -1 })
+      .limit(100)
+      .toArray(),
+  ]);
+
+  const karigarIds = [
+    ...new Map(orderDocs.map((o) => [String(o.karigarId), o.karigarId])).values(),
+  ];
+  const referencedOrderIds = [
+    ...new Map(
+      docs
+        .filter((p): p is typeof p & { orderId: ObjectId } => p.orderId !== null)
+        .map((p) => [String(p.orderId), p.orderId]),
+    ).values(),
+  ];
+  const [karigars, extraOrders] = await Promise.all([
+    karigarIds.length > 0
+      ? parties.find({ _id: { $in: karigarIds } }, { projection: { name: 1 } }).toArray()
+      : [],
+    referencedOrderIds.length > 0
+      ? orders.find({ _id: { $in: referencedOrderIds } }, { projection: { no: 1, item: 1 } }).toArray()
+      : [],
+  ]);
+
+  const karigarName = new Map(karigars.map((k) => [String(k._id), k.name]));
+  const orderLabelMap = new Map(
+    [...orderDocs, ...extraOrders].map((o) => [String(o._id), `#${o.no} ${o.item}`]),
+  );
+
+  const rows: PolishRow[] = docs.map((p) => ({
+    id: String(p._id),
+    orderId: p.orderId ? String(p.orderId) : null,
+    orderLabel: p.orderId ? (orderLabelMap.get(String(p.orderId)) ?? "(deleted)") : null,
+    item: p.item,
+    polisher: p.polisher,
+    sentWeightMg: p.sentWeightMg,
+    targetWeightMg: p.targetWeightMg,
+    touchBp: p.touchBp,
+    ghatMode: p.ghatMode,
+    ghatValueMg: p.ghatValueMg,
+    returnedWeightMg: p.returnedWeightMg,
+    chargePaise: p.chargePaise,
+    date: p.date,
+    note: p.note,
+    math: polishMath(p, settings.goldRate10Paise),
+  }));
+
+  const totals = rows.reduce(
+    (acc, r) => ({
+      sentWeightMg: acc.sentWeightMg + r.sentWeightMg,
+      targetWeightMg: acc.targetWeightMg + r.targetWeightMg,
+      excessMg: acc.excessMg + r.math.excessMg,
+      ghatMg: acc.ghatMg + r.math.ghatMg,
+      ghatFineMg: acc.ghatFineMg + r.math.ghatFineMg,
+      expectedReturnMg: acc.expectedReturnMg + r.math.expectedReturnMg,
+      effectiveReturnMg: acc.effectiveReturnMg + r.math.effectiveReturnMg,
+      effectiveReturnFineMg: acc.effectiveReturnFineMg + r.math.effectiveReturnFineMg,
+      recoveryPaise: acc.recoveryPaise + r.math.recoveryPaise,
+      ghatLossPaise: acc.ghatLossPaise + r.math.ghatLossPaise,
+      chargePaise: acc.chargePaise + r.chargePaise,
+      netPaise: acc.netPaise + r.math.netPaise,
+      pendingCount: acc.pendingCount + (r.math.settled ? 0 : 1),
+    }),
+    {
+      sentWeightMg: 0,
+      targetWeightMg: 0,
+      excessMg: 0,
+      ghatMg: 0,
+      ghatFineMg: 0,
+      expectedReturnMg: 0,
+      effectiveReturnMg: 0,
+      effectiveReturnFineMg: 0,
+      recoveryPaise: 0,
+      ghatLossPaise: 0,
+      chargePaise: 0,
+      netPaise: 0,
+      pendingCount: 0,
+    },
+  );
+
+  const orderOptions: PolishOrderOption[] = orderDocs.map((o) => ({
+    id: String(o._id),
+    no: o.no,
+    item: o.item,
+    weightMg: o.weightMg,
+    touchBp: o.touchBp,
+    wastageBp: o.wastageBp,
+    karigarName: karigarName.get(String(o.karigarId)) ?? "",
+  }));
+
+  return {
+    rows,
+    totals,
+    orderOptions,
+    settings,
+    month,
+    thisMonth,
+    today,
   };
 }
 

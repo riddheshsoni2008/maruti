@@ -88,13 +88,44 @@ export type OrderDoc = {
   createdAt: Date;
 };
 
-/** one small ghat (loss) entry of a karigar on an order */
+export type GhatKind = "karigar" | "process";
+
+/** one small ghat (loss) entry on an order: karigar or work/process loss */
 export type GhatDoc = {
   _id: ObjectId;
   orderId: ObjectId;
   karigarId: ObjectId;
+  /** missing on older records = "karigar" */
+  kind?: GhatKind;
+  /** process stage label when kind = "process" (e.g. "Sona galana", "Filing") */
+  stage?: string;
   mg: number;
   date: string;
+  note: string;
+  createdAt: Date;
+};
+
+/** one polish (palish) batch sent to a polish wala */
+export type PolishDoc = {
+  _id: ObjectId;
+  orderId: ObjectId | null;
+  item: string;
+  polisher: string;
+  /** weight sent to polish in mg (e.g. 103000 = 103.000 g) */
+  sentWeightMg: number;
+  /** target weight after polish in mg (e.g. 100000 = 100.000 g) */
+  targetWeightMg: number;
+  /** touch in hundredths of a percent (e.g. 9200 = 92%) */
+  touchBp: number;
+  /** "per100" = mg per 100 g of sent weight, "flat" = direct total mg */
+  ghatMode: "per100" | "flat";
+  /** manual ghat value entered by the user */
+  ghatValueMg: number;
+  /** actual weight returned by polish wala (null if pending) */
+  returnedWeightMg: number | null;
+  /** cash polish labour charge in paise */
+  chargePaise: number;
+  date: string; // YYYY-MM-DD
   note: string;
   createdAt: Date;
 };
@@ -162,6 +193,8 @@ async function ensureIndexes(db: Db): Promise<void> {
     db.collection("orders").createIndex({ deliveredAt: -1 }),
     db.collection("orders").createIndex({ status: 1, no: -1 }),
     db.collection("ghat").createIndex({ orderId: 1, date: -1 }),
+    db.collection("polish").createIndex({ date: -1 }),
+    db.collection("polish").createIndex({ orderId: 1 }),
     db.collection("upad").createIndex({ karigarId: 1, date: -1 }),
     db.collection("salary").createIndex({ karigarId: 1, fromMonth: -1 }),
     // MongoDB itself removes old failed-PIN records after 15 minutes
@@ -194,6 +227,7 @@ export async function collections() {
     expenses: db.collection<ExpenseDoc>("expenses"),
     orders: db.collection<OrderDoc>("orders"),
     ghat: db.collection<GhatDoc>("ghat"),
+    polish: db.collection<PolishDoc>("polish"),
     upad: db.collection<UpadDoc>("upad"),
     salary: db.collection<SalaryDoc>("salary"),
     settings: db.collection<SettingsDoc>("settings"),
