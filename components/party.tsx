@@ -42,12 +42,6 @@ const WORDS: Record<
     gold: { out: "Given", inn: "Received", first: "out" },
     money: { out: "To receive", inn: "Received", first: "out" },
   },
-  // a supplier is the other way round: I take first, then give back or pay
-  supplier: {
-    plural: "Suppliers",
-    gold: { out: "Given", inn: "Taken", first: "in" },
-    money: { out: "Paid", inn: "To pay", first: "in" },
-  },
 };
 
 /** The two entry types in the order they are shown: usual one first. */

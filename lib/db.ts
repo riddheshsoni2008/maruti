@@ -1,19 +1,16 @@
 import "server-only";
 import { MongoClient, type Db, type ObjectId } from "mongodb";
 
-/** supplier = someone I take stock from to show and sell to my clients */
-export type PartyType = "karigar" | "client" | "supplier";
+export type PartyType = "karigar" | "client";
 
 export const PARTY_PATH: Record<PartyType, string> = {
   karigar: "/karigar",
   client: "/clients",
-  supplier: "/suppliers",
 };
 
 export const PARTY_LABEL: Record<PartyType, string> = {
   karigar: "Karigar",
   client: "Client",
-  supplier: "Supplier",
 };
 /** out = gold/money went from me to them, in = came from them to me */
 export type Dir = "out" | "in";

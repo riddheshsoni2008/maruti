@@ -37,8 +37,8 @@ async function Stock() {
       </div>
 
       <SectionTitle>
-        My own gold (opening stock, bought, sold) — not linked to any karigar,
-        client or supplier
+        My own gold (opening stock, added, removed) — not linked to any karigar
+        or client
       </SectionTitle>
       <GoldForm
         kind="stock"

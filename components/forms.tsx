@@ -181,7 +181,7 @@ export function GoldForm({
   first,
   second,
 }: {
-  kind: "karigar" | "client" | "supplier" | "stock";
+  kind: "karigar" | "client" | "stock";
   partyId?: string;
   today: string;
   /** the two entry types, the first one is selected by default */
@@ -365,7 +365,7 @@ export function ExpenseForm({ today }: { today: string }) {
 export function PartyForm({
   type,
 }: {
-  type: "karigar" | "client" | "supplier";
+  type: "karigar" | "client";
 }) {
   const [state, action, pending] = useActionState(addParty, START);
   const v = state.values;

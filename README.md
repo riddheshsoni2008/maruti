@@ -4,9 +4,7 @@ Simple ledger for a gold manufacturing business.
 
 - **Karigar** — gold given to each karigar and gold returned, with balance.
 - **Clients** — gold and money to receive from / pay to each client.
-- **Suppliers** — people I take stock from to show clients: gold taken and given
-  back, money to pay and paid, with balance.
-- **My Gold** — gold with me right now, plus my own stock entries (opening stock, bought, sold).
+- **My Gold** — gold with me right now, plus my own stock entries (opening stock, added, removed).
 - **Expenses** — daily expenses, month by month.
 - **Orders** — each order with its wastage, the karigar's small ghat entries
   (with a warning near and over the limit) and my gold profit on it.

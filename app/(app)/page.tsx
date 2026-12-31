@@ -176,20 +176,6 @@ async function Dashboard() {
         <Stat label="Client money" className="col-span-2 sm:col-span-1">
           <LenaDena lena={d.moneyLena} dena={d.moneyDena} unit="money" />
         </Stat>
-        <Stat label="Supplier gold">
-          <LenaDena
-            lena={d.supplierGoldLena}
-            dena={d.supplierGoldDena}
-            unit="gold"
-          />
-        </Stat>
-        <Stat label="Supplier money">
-          <LenaDena
-            lena={d.supplierMoneyLena}
-            dena={d.supplierMoneyDena}
-            unit="money"
-          />
-        </Stat>
       </div>
 
       <SectionTitle>Pending dues</SectionTitle>

@@ -11,7 +11,6 @@ type NavIconId =
   | "polish"
   | "karigar"
   | "clients"
-  | "suppliers"
   | "stock"
   | "expenses"
   | "salary"
@@ -25,7 +24,6 @@ const LINKS: { href: string; label: string; icon: NavIconId }[] = [
   { href: "/polish", label: "Polish", icon: "polish" },
   { href: "/karigar", label: "Karigar", icon: "karigar" },
   { href: "/clients", label: "Clients", icon: "clients" },
-  { href: "/suppliers", label: "Suppliers", icon: "suppliers" },
   { href: "/stock", label: "My Gold", icon: "stock" },
   { href: "/expenses", label: "Expenses", icon: "expenses" },
   { href: "/salary", label: "Salary", icon: "salary" },
@@ -84,13 +82,6 @@ function NavIcon({ id }: { id: NavIconId }) {
           <path d="M2.5 19.5a6.5 6.5 0 0 1 13 0" />
           <circle cx="17" cy="9" r="2.5" />
           <path d="M17.5 14a4.5 4.5 0 0 1 4 4.5" />
-        </svg>
-      );
-    case "suppliers":
-      return (
-        <svg {...common}>
-          <path d="M3 7l9-4 9 4v10l-9 4-9-4z" />
-          <path d="M3 7l9 4 9-4M12 11v10" />
         </svg>
       );
     case "stock":

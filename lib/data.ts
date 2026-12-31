@@ -122,7 +122,7 @@ async function allParties(type?: PartyType): Promise<PartyRow[]> {
   const { parties } = await collections();
   const [docs, bal] = await Promise.all([
     parties
-      .find(type ? { type } : {})
+      .find({ type: type ?? { $in: ["karigar", "client"] } })
       .sort({ name: 1 })
       .collation({ locale: "en", strength: 2 })
       .toArray(),
@@ -323,7 +323,6 @@ export async function getDashboard() {
 
   const karigars = parties.filter((p) => p.type === "karigar");
   const clients = parties.filter((p) => p.type === "client");
-  const suppliers = parties.filter((p) => p.type === "supplier");
 
   return {
     stock,
@@ -333,10 +332,6 @@ export async function getDashboard() {
     clientGoldDena: sum(clients, "goldMg", -1),
     moneyLena: sum(clients, "moneyPaise", 1),
     moneyDena: sum(clients, "moneyPaise", -1),
-    supplierGoldLena: sum(suppliers, "goldMg", 1),
-    supplierGoldDena: sum(suppliers, "goldMg", -1),
-    supplierMoneyLena: sum(suppliers, "moneyPaise", 1),
-    supplierMoneyDena: sum(suppliers, "moneyPaise", -1),
     todayExpense,
     monthExpense,
     month: ym,

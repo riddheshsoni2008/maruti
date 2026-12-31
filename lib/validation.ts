@@ -52,7 +52,7 @@ const touch = units(2, 10_000, "touch (1 to 100)");
 const amount = units(2, 100_000_000_000, "amount");
 
 export const partySchema = z.object({
-  type: z.enum(["karigar", "client", "supplier"]),
+  type: z.enum(["karigar", "client"]),
   name: z.string().trim().min(1, "Enter a name").max(60, "Name is too long"),
   phone: z
     .string()
@@ -61,7 +61,7 @@ export const partySchema = z.object({
 });
 
 export const goldSchema = z.object({
-  kind: z.enum(["karigar", "client", "supplier", "stock"]),
+  kind: z.enum(["karigar", "client", "stock"]),
   partyId: objectId.optional(),
   dir,
   weight,

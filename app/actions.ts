@@ -179,7 +179,7 @@ export async function addMoney(
   const partyId = new ObjectId(parsed.data.partyId);
   const party = await parties.findOne({
     _id: partyId,
-    type: { $in: ["client", "supplier"] },
+    type: "client",
   });
   if (!party) return fail(prev, "Name not found", values);
 
