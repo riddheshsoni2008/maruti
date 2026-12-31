@@ -130,9 +130,8 @@ export const orderSchema = z.object({
   item: z.string().trim().min(1, "Enter the item").max(60, "Item is too long"),
   weight,
   touch,
-  /** wastage in 1/100 %, 0 to 50% */
-  wastage: unitsOrZero(2, 5_000, "wastage (0 to 50)"),
   date: isoDate,
+  dueDate: z.union([isoDate, z.literal("")]).default(""),
   note,
 });
 

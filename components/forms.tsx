@@ -18,10 +18,8 @@ import {
 import {
   ghatLevelOf,
   ghatLimitOf,
-  orderMath,
   parseUnits,
 } from "@/lib/calc";
-import { grams, plain } from "@/lib/format";
 
 const START: FormState = { n: 0 };
 
@@ -438,31 +436,19 @@ function OrderFields({
   clients,
   karigars,
   today,
-  wastage,
   ghatLimitMg,
 }: {
   values: Values;
   clients: Opt[];
   karigars: Opt[];
   today: string;
-  /** default wastage, as typed: "3.5" */
-  wastage: string;
   ghatLimitMg: number;
 }) {
   const [w, setW] = useState(values?.weight ?? "");
-  const [t, setT] = useState(values?.touch ?? "");
-  const [wp, setWp] = useState(values?.wastage ?? wastage);
 
   const weightMg = parseUnits(w, 3);
-  const touchBp = parseUnits(t, 2);
-  const wastageBp = wp.trim() === "" ? 0 : parseUnits(wp, 2);
-  const ok =
-    weightMg !== null && weightMg > 0 &&
-    touchBp !== null && touchBp > 0 &&
-    wastageBp !== null && touchBp + wastageBp <= 10_000;
-  const m = ok
-    ? orderMath({ weightMg, touchBp, wastageBp }, 0, ghatLimitMg)
-    : null;
+  const limitMg =
+    weightMg !== null && weightMg > 0 ? ghatLimitOf(weightMg, ghatLimitMg) : null;
 
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
@@ -538,6 +524,11 @@ function OrderFields({
           defaultValue={values?.weight ?? ""}
           onChange={(e) => setW(e.target.value)}
         />
+        {limitMg !== null && (
+          <p className="mt-1 text-xs text-muted tabular-nums">
+            Karigar ghat limit: {limitMg} mg
+          </p>
+        )}
       </div>
       <div>
         <label className="label" htmlFor="o-touch">
@@ -552,24 +543,9 @@ function OrderFields({
           placeholder="92"
           required
           defaultValue={values?.touch ?? ""}
-          onChange={(e) => setT(e.target.value)}
         />
       </div>
       <div>
-        <label className="label" htmlFor="o-wastage">
-          Wastage (%)
-        </label>
-        <input
-          id="o-wastage"
-          name="wastage"
-          className="input"
-          inputMode="decimal"
-          autoComplete="off"
-          defaultValue={values?.wastage ?? wastage}
-          onChange={(e) => setWp(e.target.value)}
-        />
-      </div>
-      <div className="sm:col-span-2">
         <label className="label" htmlFor="o-date">
           Order date
         </label>
@@ -582,7 +558,19 @@ function OrderFields({
           defaultValue={values?.date || today}
         />
       </div>
-      <div className="col-span-2 sm:col-span-4">
+      <div className="col-span-2 sm:col-span-2">
+        <label className="label" htmlFor="o-due">
+          Delivery date (optional)
+        </label>
+        <input
+          id="o-due"
+          name="dueDate"
+          type="date"
+          className="input"
+          defaultValue={values?.dueDate ?? ""}
+        />
+      </div>
+      <div className="col-span-2 sm:col-span-6">
         <label className="label" htmlFor="o-note">
           Note
         </label>
@@ -596,22 +584,6 @@ function OrderFields({
           defaultValue={values?.note ?? ""}
         />
       </div>
-      <div className="col-span-2 sm:col-span-2">
-        <span className="label">Fine to take from client</span>
-        <div className="flex min-h-[38px] items-center text-sm tabular-nums">
-          {m && touchBp !== null && wastageBp !== null ? (
-            <span>
-              <span className="font-medium">{grams(m.totalMg)}</span>
-              <span className="ml-1.5 text-xs text-muted">
-                {grams(m.fineMg)} + {grams(m.wastageMg)} wastage ({plain(touchBp)}{" "}
-                to {plain(touchBp + wastageBp)}) · ghat limit {m.limitMg} mg
-              </span>
-            </span>
-          ) : (
-            "—"
-          )}
-        </div>
-      </div>
     </div>
   );
 }
@@ -620,13 +592,11 @@ export function OrderForm({
   clients,
   karigars,
   today,
-  wastage,
   ghatLimitMg,
 }: {
   clients: Opt[];
   karigars: Opt[];
   today: string;
-  wastage: string;
   ghatLimitMg: number;
 }) {
   const [state, action, pending] = useActionState(addOrder, START);
@@ -642,7 +612,6 @@ export function OrderForm({
         clients={clients}
         karigars={karigars}
         today={today}
-        wastage={wastage}
         ghatLimitMg={ghatLimitMg}
       />
       <div className="mt-4 flex justify-end">
@@ -992,7 +961,7 @@ export function OrderStatusForm({
               defaultChecked
               className="h-4 w-4 accent-[var(--accent)]"
             />
-            Add {ledgerText} fine (with wastage) to the client&apos;s gold account
+            Add delivery entry to the client&apos;s gold account ({ledgerText})
           </label>
         )}
       </div>

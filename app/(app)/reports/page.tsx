@@ -10,12 +10,12 @@ import {
   TableCard,
 } from "@/components/ui";
 import { getReports } from "@/lib/data";
+import { ORDER_STATUS_LABEL } from "@/lib/db";
 import {
   grams,
-  gramsSigned,
   niceMonth,
+  plain,
   rupees,
-  rupeesSigned,
 } from "@/lib/format";
 
 export default function Page({ searchParams }: PageProps<"/reports">) {
@@ -23,7 +23,7 @@ export default function Page({ searchParams }: PageProps<"/reports">) {
     <>
       <PageTitle
         title="Reports"
-        hint="Month profit, client balances and karigar ghat."
+        hint="Month orders, client balances and karigar ghat."
         right={<PrintButton />}
       />
       <Suspense fallback={<Loading />}>
@@ -39,7 +39,7 @@ async function Reports({
   searchParams: PageProps<"/reports">["searchParams"];
 }) {
   const { m } = await searchParams;
-  const { summary: s, clients, settings, month, thisMonth } = await getReports(
+  const { summary: s, clients, month, thisMonth } = await getReports(
     typeof m === "string" ? m : undefined,
   );
 
@@ -50,7 +50,7 @@ async function Reports({
         Maruti Jewellers · {niceMonth(month)}
       </h2>
 
-      <SectionTitle>Profit in {niceMonth(month)}</SectionTitle>
+      <SectionTitle>Orders in {niceMonth(month)}</SectionTitle>
       <TableCard>
         <table className="table">
           <thead>
@@ -59,9 +59,9 @@ async function Reports({
               <th>Client</th>
               <th>Karigar</th>
               <th className="num">Weight</th>
-              <th className="num">Wastage fine</th>
+              <th className="num">Touch</th>
               <th className="num">Ghat</th>
-              <th className="num">Net</th>
+              <th>Status</th>
             </tr>
           </thead>
           <tbody>
@@ -80,40 +80,21 @@ async function Reports({
                 <td>{o.clientName}</td>
                 <td>{o.karigarName}</td>
                 <td className="num">{grams(o.weightMg)}</td>
-                <td className="num">{grams(o.math.wastageMg)}</td>
+                <td className="num">{plain(o.touchBp)}%</td>
                 <td className="num">{grams(o.math.ghatMg)}</td>
-                <td className="num font-medium">{gramsSigned(o.math.netMg)}</td>
+                <td>{ORDER_STATUS_LABEL[o.status]}</td>
               </tr>
             ))}
-            <tr className="bg-subtle font-medium">
-              <td colSpan={4}>Total</td>
-              <td className="num">{grams(s.gold.grossMg)}</td>
-              <td className="num">{grams(s.gold.ghatMg)}</td>
-              <td className="num">{gramsSigned(s.gold.netMg)}</td>
-            </tr>
           </tbody>
         </table>
       </TableCard>
 
       <div className="card mt-3 px-4 py-2">
-        {settings.goldRate10Paise > 0 && (
-          <Line label={`Gold profit × ${rupees(settings.goldRate10Paise)} per 10 g`}>
-            {rupeesSigned(s.goldPaise)}
-          </Line>
-        )}
         <Line label="Expenses">− {rupees(s.expensePaise)}</Line>
         <Line label="Karigar salary">− {rupees(s.salaryPaise)}</Line>
-        {settings.goldRate10Paise > 0 ? (
-          <Line label="Net profit" strong>
-            <span className={s.netPaise < 0 ? "text-neg" : "text-pos"}>
-              {rupeesSigned(s.netPaise)}
-            </span>
-          </Line>
-        ) : (
-          <Line label="Total cost (expenses + salary)" strong>
-            {rupees(s.costPaise)}
-          </Line>
-        )}
+        <Line label="Total cost (expenses + salary)" strong>
+          {rupees(s.costPaise)}
+        </Line>
       </div>
       <p className="mt-2 text-xs text-muted">
         An order counts in the month it was delivered. Until it is delivered it

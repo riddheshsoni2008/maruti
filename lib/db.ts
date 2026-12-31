@@ -81,6 +81,7 @@ export type OrderDoc = {
   wastageBp: number;
   status: OrderStatus;
   date: string; // order date, YYYY-MM-DD
+  dueDate?: string | null; // expected delivery date, YYYY-MM-DD
   deliveredAt: string | null;
   /** the client gold entry written when the order was delivered, if any */
   ledgerGoldId: ObjectId | null;

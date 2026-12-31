@@ -420,6 +420,7 @@ export type OrderRow = {
   wastageBp: number;
   status: OrderStatus;
   date: string;
+  dueDate: string | null;
   deliveredAt: string | null;
   /** true once the delivery was written to the client's gold account */
   inLedger: boolean;
@@ -535,6 +536,7 @@ async function orderRows(
       wastageBp: d.wastageBp,
       status: d.status,
       date: d.date,
+      dueDate: d.dueDate ?? null,
       deliveredAt: d.deliveredAt,
       inLedger: d.ledgerGoldId !== null,
       note: d.note,

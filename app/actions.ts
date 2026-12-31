@@ -3,6 +3,7 @@
 import { ObjectId } from "mongodb";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
+import { DEFAULT_SETTINGS } from "@/lib/calc";
 import { collections, PARTY_PATH } from "@/lib/db";
 import { fineMg } from "@/lib/format";
 import { requireSession } from "@/lib/session";
@@ -278,27 +279,35 @@ export async function addOrder(
     "item",
     "weight",
     "touch",
-    "wastage",
     "date",
+    "dueDate",
     "note",
   ]);
   const parsed = orderSchema.safeParse(values);
   if (!parsed.success) return fail(prev, firstError(parsed.error), values);
-  const { item, weight, touch, wastage, date, note } = parsed.data;
-  if (touch + wastage > 10_000) {
-    return fail(prev, "Touch + wastage cannot be more than 100", values);
+  const { item, weight, touch, date, dueDate, note } = parsed.data;
+  if (dueDate && dueDate < date) {
+    return fail(prev, "Delivery date cannot be before the order date", values);
   }
 
-  const { parties, orders } = await collections();
+  const { parties, orders, settings } = await collections();
   const clientId = new ObjectId(parsed.data.clientId);
   const karigarId = new ObjectId(parsed.data.karigarId);
-  const [client, karigar, last] = await Promise.all([
+  const [client, karigar, last, settingsDoc] = await Promise.all([
     parties.findOne({ _id: clientId, type: "client" }),
     parties.findOne({ _id: karigarId, type: "karigar" }),
     orders.find({}, { projection: { no: 1 } }).sort({ no: -1 }).limit(1).next(),
+    settings.findOne({ _id: "app" }),
   ]);
   if (!client) return fail(prev, "Client not found", values);
   if (!karigar) return fail(prev, "Karigar not found", values);
+
+  // Wastage stays internal (from Settings) so Dashboard calculates gold profit
+  // without exposing wastage or profit in the Orders section.
+  const wastage = Math.min(
+    settingsDoc?.wastageBp ?? DEFAULT_SETTINGS.wastageBp,
+    10_000 - touch,
+  );
 
   const _id = new ObjectId();
   await orders.insertOne({
@@ -312,6 +321,7 @@ export async function addOrder(
     wastageBp: wastage,
     status: "open",
     date,
+    dueDate: dueDate || null,
     deliveredAt: null,
     ledgerGoldId: null,
     note,

@@ -18,17 +18,9 @@ import {
   Stat,
   TableCard,
 } from "@/components/ui";
-import { goldValuePaise } from "@/lib/calc";
 import { getOrder } from "@/lib/data";
 import { ORDER_STATUS_LABEL } from "@/lib/db";
-import {
-  grams,
-  gramsSigned,
-  niceDate,
-  plain,
-  rupees,
-  rupeesSigned,
-} from "@/lib/format";
+import { grams, niceDate, plain } from "@/lib/format";
 
 export default function Page({ params }: PageProps<"/orders/[id]">) {
   return (
@@ -65,7 +57,11 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
                 {o.karigarName}
               </Link>{" "}
               · {niceDate(o.date)} · {ORDER_STATUS_LABEL[o.status]}
-              {o.deliveredAt && ` on ${niceDate(o.deliveredAt)}`}
+              {o.deliveredAt
+                ? ` on ${niceDate(o.deliveredAt)}`
+                : o.dueDate
+                  ? ` · Delivery ${niceDate(o.dueDate)}`
+                  : ""}
             </p>
             {o.note && <p className="mt-1 text-sm text-muted">{o.note}</p>}
           </div>
@@ -90,11 +86,23 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat
-          label="Fine to take from client"
-          className="col-span-2 border-accent/40 sm:col-span-1"
-          sub={`${plain(o.touchBp)} to ${plain(o.touchBp + o.wastageBp)}`}
+          label="Weight"
+          className="border-accent/40"
+          sub={`Touch ${plain(o.touchBp)}%`}
         >
-          <span className="text-accent">{grams(m.totalMg)}</span>
+          <span className="text-accent">{grams(o.weightMg)}</span>
+        </Stat>
+        <Stat
+          label="Order / delivery"
+          sub={
+            o.deliveredAt
+              ? `Delivered ${niceDate(o.deliveredAt)}`
+              : o.dueDate
+                ? `Delivery ${niceDate(o.dueDate)}`
+                : "Delivery date not set"
+          }
+        >
+          {niceDate(o.date)}
         </Stat>
         <Stat label="Karigar ghat" sub={`Limit ${m.limitMg} mg`}>
           <span className={m.level === "red" ? "text-neg" : m.level === "amber" ? "text-warn" : ""}>
@@ -104,47 +112,23 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
         <Stat label="Work / process ghat" sub="Melting, filing, etc.">
           {m.processGhatMg} mg
         </Stat>
-        <Stat
-          label="My gold profit"
-          className="col-span-2 sm:col-span-1"
-          sub={
-            settings.goldRate10Paise > 0
-              ? rupeesSigned(goldValuePaise(m.netMg, settings.goldRate10Paise))
-              : m.processGhatMg > 0
-                ? `After ${m.ghatMg} + ${m.processGhatMg} mg ghat`
-                : `After ${m.ghatMg} mg ghat`
-          }
-        >
-          <span className={m.netMg < 0 ? "text-neg" : "text-pos"}>
-            {gramsSigned(m.netMg)}
-          </span>
-        </Stat>
       </div>
 
       <div className="card mt-3 px-4 py-2">
+        <Line label="Item">{o.item}</Line>
         <Line label="Weight">{grams(o.weightMg)}</Line>
-        <Line label={`Fine of the piece (weight × ${plain(o.touchBp)} ÷ 100)`}>
-          {grams(m.fineMg)}
-        </Line>
-        <Line label={`Wastage fine (weight × ${plain(o.wastageBp)} ÷ 100)`}>
-          {grams(m.wastageMg)}
-        </Line>
-        <Line label="Total fine from client" strong>
-          {grams(m.totalMg)}
-        </Line>
-        <Line label={`Ghat limit (${settings.ghatLimitMg} mg per 100 g)`}>
-          {grams(m.limitMg)}
-        </Line>
-        <Line label="Karigar ghat">− {grams(m.ghatMg)}</Line>
-        <Line label="Work / process ghat (separate)">− {grams(m.processGhatMg)}</Line>
-        <Line label="My gold profit (wastage − all ghat)" strong>
-          {gramsSigned(m.netMg)}
-        </Line>
-        {settings.goldRate10Paise > 0 && (
-          <Line label={`In rupees (${rupees(settings.goldRate10Paise)} per 10 g)`}>
-            {rupeesSigned(goldValuePaise(m.netMg, settings.goldRate10Paise))}
+        <Line label="Touch">{plain(o.touchBp)}%</Line>
+        <Line label="Order date">{niceDate(o.date)}</Line>
+        {(o.deliveredAt || o.dueDate) && (
+          <Line label={o.deliveredAt ? "Delivered date" : "Delivery date"}>
+            {niceDate(o.deliveredAt || o.dueDate!)}
           </Line>
         )}
+        <Line label={`Ghat limit (${settings.ghatLimitMg} mg per 100 g)`}>
+          {m.limitMg} mg
+        </Line>
+        <Line label="Karigar ghat">− {m.ghatMg} mg</Line>
+        <Line label="Work / process ghat (separate)">− {m.processGhatMg} mg</Line>
       </div>
 
       <SectionTitle>Karigar ghat entries</SectionTitle>
@@ -248,9 +232,6 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
                   <th className="num">Sent → Target</th>
                   <th className="num">Polish ghat</th>
                   <th className="num">Return</th>
-                  <th className="num">
-                    {settings.goldRate10Paise > 0 ? "Net value" : "Return fine"}
-                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -266,11 +247,6 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
                     </td>
                     <td className="num text-neg">− {p.math.ghatMg} mg</td>
                     <td className="num text-pos">{grams(p.math.effectiveReturnMg)}</td>
-                    <td className="num font-medium">
-                      {settings.goldRate10Paise > 0
-                        ? rupeesSigned(p.math.netPaise)
-                        : grams(p.math.effectiveReturnFineMg)}
-                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -287,7 +263,7 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
         deliveredAt={o.deliveredAt}
         today={data.today}
         inLedger={o.inLedger}
-        ledgerText={grams(m.totalMg)}
+        ledgerText={`${grams(o.weightMg)} @ ${plain(o.touchBp)}%`}
       />
       <p className="mt-2 text-xs text-muted">
         {o.inLedger

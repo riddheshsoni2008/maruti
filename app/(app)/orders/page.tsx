@@ -12,14 +12,14 @@ import {
 } from "@/components/ui";
 import { getOrderOptions, listOrders, type OrderShow } from "@/lib/data";
 import { ORDER_STATUS_LABEL } from "@/lib/db";
-import { grams, gramsSigned, plain } from "@/lib/format";
+import { grams, niceDate, plain } from "@/lib/format";
 
 export default function Page({ searchParams }: PageProps<"/orders">) {
   return (
     <>
       <PageTitle
         title="Orders"
-        hint="Each order with its wastage, the karigar's ghat and my gold profit."
+        hint="Client, karigar, item, weight, touch, dates and karigar ghat."
       />
       <Suspense fallback={<Loading />}>
         <NewOrder />
@@ -53,7 +53,6 @@ async function NewOrder() {
       clients={o.clients}
       karigars={o.karigars}
       today={o.today}
-      wastage={plain(o.settings.wastageBp)}
       ghatLimitMg={o.settings.ghatLimitMg}
     />
   );
@@ -123,16 +122,23 @@ async function Orders({
                     <div className="font-medium">{grams(o.weightMg)}</div>
                   </div>
                   <div className="text-center">
-                    <div className="text-xs text-muted">From client</div>
-                    <div className="font-medium">{grams(o.math.totalMg)}</div>
+                    <div className="text-xs text-muted">Touch</div>
+                    <div className="font-medium">{plain(o.touchBp)}%</div>
                   </div>
                   <div className="text-right">
-                    <div className="text-xs text-muted">Profit</div>
-                    <div className={`font-medium ${o.math.netMg < 0 ? "text-neg" : "text-pos"}`}>
-                      {gramsSigned(o.math.netMg)}
+                    <div className="text-xs text-muted">
+                      {o.deliveredAt ? "Delivered" : o.dueDate ? "Delivery" : "Order date"}
+                    </div>
+                    <div className="font-medium">
+                      {niceDate(o.deliveredAt || o.dueDate || o.date)}
                     </div>
                   </div>
                 </div>
+                {(o.deliveredAt || o.dueDate) && (
+                  <p className="mt-1.5 text-xs text-muted">
+                    Order: {niceDate(o.date)}
+                  </p>
+                )}
                 <div className="mt-3">
                   <div className="mb-1 flex items-center justify-between text-xs tabular-nums">
                     <span className="text-muted">
@@ -160,9 +166,9 @@ async function Orders({
                     <th>Order</th>
                     <th>Client / karigar</th>
                     <th className="num">Weight</th>
-                    <th className="num">From client (fine)</th>
+                    <th className="num">Touch</th>
+                    <th>Dates</th>
                     <th>Ghat</th>
-                    <th className="num">My profit</th>
                     <th>Status</th>
                   </tr>
                 </thead>
@@ -180,13 +186,17 @@ async function Orders({
                       <td className="text-muted">
                         {o.clientName} · {o.karigarName}
                       </td>
-                      <td className="num">
-                        {grams(o.weightMg)}
-                        <div className="text-xs text-muted">
-                          {plain(o.touchBp)} + {plain(o.wastageBp)}%
-                        </div>
+                      <td className="num font-medium">{grams(o.weightMg)}</td>
+                      <td className="num text-muted">{plain(o.touchBp)}%</td>
+                      <td className="text-xs whitespace-nowrap">
+                        <div>Order: {niceDate(o.date)}</div>
+                        {(o.deliveredAt || o.dueDate) && (
+                          <div className="text-muted">
+                            {o.deliveredAt ? "Delivered" : "Delivery"}:{" "}
+                            {niceDate(o.deliveredAt || o.dueDate!)}
+                          </div>
+                        )}
                       </td>
-                      <td className="num font-medium">{grams(o.math.totalMg)}</td>
                       <td className="min-w-40">
                         <div className="mb-1 text-xs whitespace-nowrap tabular-nums">
                           {o.math.ghatMg} / {o.math.limitMg} mg{" "}
@@ -202,9 +212,6 @@ async function Orders({
                             + {o.math.processGhatMg} mg work ghat
                           </div>
                         )}
-                      </td>
-                      <td className={`num font-medium ${o.math.netMg < 0 ? "text-neg" : ""}`}>
-                        {gramsSigned(o.math.netMg)}
                       </td>
                       <td className="whitespace-nowrap text-muted">
                         {ORDER_STATUS_LABEL[o.status]}

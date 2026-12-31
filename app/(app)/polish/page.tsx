@@ -79,7 +79,7 @@ async function PolishContent({
         </Stat>
         {hasRate ? (
           <Stat
-            label="Net profit (value)"
+            label="Net recovery (value)"
             className="border-accent/40"
             sub={
               totals.chargePaise > 0
@@ -249,7 +249,7 @@ async function PolishContent({
                     <th className="num">Polish ghat</th>
                     <th className="num">Return</th>
                     <th className="num">Charge</th>
-                    <th className="num">{hasRate ? "Net profit" : "Return fine"}</th>
+                    <th className="num">{hasRate ? "Net recovery" : "Return fine"}</th>
                     <th />
                   </tr>
                 </thead>
@@ -370,7 +370,7 @@ async function PolishContent({
                     − {rupees(totals.chargePaise)}
                   </Line>
                 )}
-                <Line label={`Net profit in ${niceMonth(month)}`} strong>
+                <Line label={`Net recovery in ${niceMonth(month)}`} strong>
                   <span className={totals.netPaise < 0 ? "text-neg" : "text-pos"}>
                     {rupeesSigned(totals.netPaise)}
                   </span>

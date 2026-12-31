@@ -4,10 +4,8 @@ import { useActionState, useState } from "react";
 import { addPolish, updatePolishReturn, type FormState } from "@/app/actions";
 import {
   DEFAULT_POLISH_GHAT_MG,
-  goldValuePaise,
   parseUnits,
   polishMath,
-  wastageFineOf,
   type PolishGhatMode,
 } from "@/lib/calc";
 import type { PolishOrderOption } from "@/lib/data";
@@ -97,8 +95,6 @@ function PolishFields({
         goldRate10Paise,
       )
     : null;
-
-  const linkedOrder = orderOptions.find((o) => o.id === orderId) ?? null;
 
   return (
     <div className="space-y-4">
@@ -374,7 +370,7 @@ function PolishFields({
             </Stat>
             {goldRate10Paise > 0 ? (
               <Stat
-                label="Net profit (value)"
+                label="Net recovery (value)"
                 sub={`${rupees(goldRate10Paise)} / 10 g`}
               >
                 <span className={preview.netPaise < 0 ? "text-neg" : "text-accent"}>
@@ -442,28 +438,7 @@ function PolishFields({
                 </Line>
               </>
             )}
-            {linkedOrder && (
-              <Line
-                label={`Linked #${linkedOrder.no} wastage (${plain(linkedOrder.wastageBp)}%) − polish ghat`}
-              >
-                {(() => {
-                  const wFine = wastageFineOf(
-                    linkedOrder.weightMg,
-                    linkedOrder.wastageBp,
-                  );
-                  const afterPolishMg = wFine - preview.ghatFineMg;
-                  return (
-                    <span className={afterPolishMg < 0 ? "text-neg" : "text-pos"}>
-                      {gramsSigned(afterPolishMg)}
-                      {goldRate10Paise > 0 &&
-                        ` (${rupeesSigned(
-                          goldValuePaise(afterPolishMg, goldRate10Paise) - safeChargePaise,
-                        )})`}
-                    </span>
-                  );
-                })()}
-              </Line>
-            )}
+
           </div>
         </div>
       )}
