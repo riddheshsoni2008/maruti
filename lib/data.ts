@@ -1,5 +1,6 @@
 import "server-only";
 import { ObjectId } from "mongodb";
+import { cacheLife, cacheTag } from "next/cache";
 import {
   collections,
   type Dir,
@@ -15,6 +16,7 @@ import {
   ghatLevelOf,
   ghatLimitOf,
   goldValuePaise,
+  karigarSalaryTotals,
   orderMath,
   polishMath,
   salaryPayable,
@@ -118,11 +120,17 @@ async function allParties(type?: PartyType): Promise<PartyRow[]> {
 }
 
 export async function listParties(type: PartyType): Promise<PartyRow[]> {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
   return allParties(type);
 }
 
 export async function getParty(id: string, type: PartyType) {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
   if (!ObjectId.isValid(id)) return null;
   const _id = new ObjectId(id);
@@ -214,6 +222,9 @@ async function stockTotals() {
 }
 
 export async function getStock() {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
   const { gold } = await collections();
   const [totals, docs] = await Promise.all([
@@ -251,6 +262,9 @@ async function expenseTotal(from: string, to: string): Promise<number> {
 }
 
 export async function getDashboard() {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
   const today = todayIST();
   const ym = today.slice(0, 7);
@@ -300,6 +314,9 @@ export async function getDashboard() {
 
 /** `ym` is the month to show ("2026-12"); anything else means this month. */
 export async function getExpenses(ym: string | undefined) {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
   const today = todayIST();
   const thisMonth = today.slice(0, 7);
@@ -333,11 +350,14 @@ async function readSettings(): Promise<Settings> {
     goldRate10Paise: doc?.goldRate10Paise ?? DEFAULT_SETTINGS.goldRate10Paise,
     wastageBp: doc?.wastageBp ?? DEFAULT_SETTINGS.wastageBp,
     ghatLimitMg: doc?.ghatLimitMg ?? DEFAULT_SETTINGS.ghatLimitMg,
-    ghatPenalty: doc?.ghatPenalty ?? DEFAULT_SETTINGS.ghatPenalty,
+    ghatPenalty: false,
   };
 }
 
 export async function getSettings(): Promise<Settings> {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
   return readSettings();
 }
@@ -487,6 +507,9 @@ async function orderRows(
 
 /** Clients and karigar for the new-order form, plus the defaults. */
 export async function getOrderOptions() {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
   const { parties } = await collections();
   const [docs, settings] = await Promise.all([
@@ -510,6 +533,9 @@ export async function getOrderOptions() {
 export type OrderShow = "open" | "done" | "all";
 
 export async function listOrders(show: OrderShow) {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
   const settings = await readSettings();
   const filter =
@@ -522,6 +548,9 @@ export async function listOrders(show: OrderShow) {
 }
 
 export async function getOrder(id: string) {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
   if (!ObjectId.isValid(id)) return null;
   const _id = new ObjectId(id);
@@ -571,9 +600,13 @@ export async function getOrder(id: string) {
 /* ---------- Karigar active work & ghat (excludes delivered/closed) ---------- */
 
 export async function getKarigarListWithWork() {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
+  const thisMonth = todayIST().slice(0, 7);
   const settings = await readSettings();
-  const [karigars, activeOrders, deliveredCounts] = await Promise.all([
+  const [karigars, activeOrders, deliveredCounts, salaryOf] = await Promise.all([
     allParties("karigar"),
     orderRows({ status: { $in: ["open", "working"] } }, settings),
     (await collections()).orders
@@ -582,6 +615,7 @@ export async function getKarigarListWithWork() {
         { $group: { _id: "$karigarId", count: { $sum: 1 } } },
       ])
       .toArray(),
+    readKarigarSalaries(thisMonth),
   ]);
   const deliveredMap = new Map(deliveredCounts.map((r) => [String(r._id), r.count]));
   const rows = karigars.map((k) => {
@@ -600,12 +634,47 @@ export async function getKarigarListWithWork() {
       level: ghatLevelOf(usedGhatMg, allowedGhatMg),
       deliveredCount: deliveredMap.get(k.id) ?? 0,
     };
-    return { ...k, active };
+    return { ...k, active, salary: salaryOf(k.id) };
   });
-  return { rows, settings };
+  return { rows, settings, month: thisMonth };
+}
+
+export async function getKarigarSalary(karigarId: string) {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
+  await requireSession();
+  if (!ObjectId.isValid(karigarId)) return null;
+  const _id = new ObjectId(karigarId);
+  const today = todayIST();
+  const month = today.slice(0, 7);
+  const { upad } = await collections();
+  const [salaryOf, upadDocs] = await Promise.all([
+    readKarigarSalaries(month, _id),
+    upad
+      .find({ karigarId: _id })
+      .sort({ date: -1, createdAt: -1 })
+      .limit(LIST_LIMIT)
+      .toArray(),
+  ]);
+  return {
+    month,
+    today,
+    ...salaryOf(karigarId),
+    upad: upadDocs.map<UpadRow>((u) => ({
+      id: String(u._id),
+      karigarId: String(u.karigarId),
+      amountPaise: u.amountPaise,
+      date: u.date,
+      note: u.note,
+    })),
+  };
 }
 
 export async function getKarigarActiveWork(karigarId: string) {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
   if (!ObjectId.isValid(karigarId)) return null;
   const _id = new ObjectId(karigarId);
@@ -651,6 +720,9 @@ export type PolishOrderOption = {
 };
 
 export async function getPolishPage(ym: string | undefined) {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
   const today = todayIST();
   const thisMonth = today.slice(0, 7);
@@ -769,15 +841,23 @@ export async function getPolishPage(ym: string | undefined) {
 
 /* ---------- Month profit, salary and reports ---------- */
 
-export type KarigarMonth = {
-  id: string;
-  name: string;
+export type KarigarSalaryBalance = {
   /** salary in force this month */
   basePaise: number;
+  prevEarnedPaise: number;
+  prevUpadPaise: number;
+  /** prevEarnedPaise - prevUpadPaise (negative = advance upad carried forward) */
+  prevBalancePaise: number;
   upadPaise: number;
-  /** ghat above the limit x gold rate, only when the setting is on */
-  penaltyPaise: number;
+  totalEarnedPaise: number;
+  totalUpadPaise: number;
   payablePaise: number;
+};
+
+export type KarigarMonth = KarigarSalaryBalance & {
+  id: string;
+  name: string;
+  penaltyPaise: number;
   orders: number;
   weightMg: number;
   ghatMg: number;
@@ -794,46 +874,97 @@ export type UpadRow = {
 };
 
 /**
+ * Computes monthly salary, carry-forward balance (from earlier months' salary vs upad),
+ * and this month's upad for one or all karigars as of month `ym`.
+ */
+async function readKarigarSalaries(
+  ym: string,
+  karigarId?: ObjectId,
+): Promise<(id: string) => KarigarSalaryBalance> {
+  const from = `${ym}-01`;
+  const to = `${ym}-31`;
+  const { salary, upad } = await collections();
+  const [salaryDocs, upadSums] = await Promise.all([
+    salary
+      .find({ fromMonth: { $lte: ym }, ...(karigarId ? { karigarId } : {}) })
+      .sort({ fromMonth: 1, createdAt: 1 })
+      .toArray(),
+    upad
+      .aggregate<{ _id: { karigarId: ObjectId; before: boolean }; total: number }>([
+        { $match: { date: { $lte: to }, ...(karigarId ? { karigarId } : {}) } },
+        {
+          $group: {
+            _id: { karigarId: "$karigarId", before: { $lt: ["$date", from] } },
+            total: { $sum: "$amountPaise" },
+          },
+        },
+      ])
+      .toArray(),
+  ]);
+
+  const salaryHistory = new Map<string, { fromMonth: string; amountPaise: number }[]>();
+  for (const s of salaryDocs) {
+    const key = String(s.karigarId);
+    const list = salaryHistory.get(key) ?? [];
+    list.push({ fromMonth: s.fromMonth, amountPaise: s.amountPaise });
+    salaryHistory.set(key, list);
+  }
+
+  const prevUpadOf = new Map<string, number>();
+  const upadOf = new Map<string, number>();
+  for (const u of upadSums) {
+    const key = String(u._id.karigarId);
+    if (u._id.before) prevUpadOf.set(key, u.total);
+    else upadOf.set(key, u.total);
+  }
+
+  return (id: string): KarigarSalaryBalance => {
+    const { basePaise, prevEarnedPaise } = karigarSalaryTotals(
+      salaryHistory.get(id) ?? [],
+      ym,
+    );
+    const prevUpadPaise = prevUpadOf.get(id) ?? 0;
+    const upadPaise = upadOf.get(id) ?? 0;
+    const prevBalancePaise = prevEarnedPaise - prevUpadPaise;
+    return {
+      basePaise,
+      prevEarnedPaise,
+      prevUpadPaise,
+      prevBalancePaise,
+      upadPaise,
+      totalEarnedPaise: prevEarnedPaise + basePaise,
+      totalUpadPaise: prevUpadPaise + upadPaise,
+      payablePaise: salaryPayable(basePaise, upadPaise, prevBalancePaise),
+    };
+  };
+}
+
+/**
  * Everything about one month. An order counts in the month it was delivered;
  * until it is delivered it counts in the month of its order date.
  */
 async function monthSummary(ym: string, settings: Settings) {
   const from = `${ym}-01`;
   const to = `${ym}-31`;
-  const { parties, salary, upad } = await collections();
-  const [orders, expensePaise, karigarDocs, salaryDocs, upadSums] =
-    await Promise.all([
-      orderRows(
-        {
-          $or: [
-            { deliveredAt: { $gte: from, $lte: to } },
-            { deliveredAt: null, date: { $gte: from, $lte: to } },
-          ],
-        },
-        settings,
-      ),
-      expenseTotal(from, to),
-      parties
-        .find({ type: "karigar" })
-        .sort({ name: 1 })
-        .collation({ locale: "en", strength: 2 })
-        .toArray(),
-      salary
-        .find({ fromMonth: { $lte: ym } })
-        .sort({ fromMonth: 1, createdAt: 1 })
-        .toArray(),
-      upad
-        .aggregate<{ _id: ObjectId; total: number }>([
-          { $match: { date: { $gte: from, $lte: to } } },
-          { $group: { _id: "$karigarId", total: { $sum: "$amountPaise" } } },
-        ])
-        .toArray(),
-    ]);
-
-  // the latest salary that started on or before this month wins
-  const baseOf = new Map<string, number>();
-  for (const s of salaryDocs) baseOf.set(String(s.karigarId), s.amountPaise);
-  const upadOf = new Map(upadSums.map((u) => [String(u._id), u.total]));
+  const { parties } = await collections();
+  const [orders, expensePaise, karigarDocs, salaryOf] = await Promise.all([
+    orderRows(
+      {
+        $or: [
+          { deliveredAt: { $gte: from, $lte: to } },
+          { deliveredAt: null, date: { $gte: from, $lte: to } },
+        ],
+      },
+      settings,
+    ),
+    expenseTotal(from, to),
+    parties
+      .find({ type: "karigar" })
+      .sort({ name: 1 })
+      .collation({ locale: "en", strength: 2 })
+      .toArray(),
+    readKarigarSalaries(ym),
+  ]);
 
   const gold = { grossMg: 0, ghatMg: 0, netMg: 0 };
   for (const o of orders) {
@@ -846,21 +977,11 @@ async function monthSummary(ym: string, settings: Settings) {
     const id = String(k._id);
     const mine = orders.filter((o) => o.karigarId === id);
     const excessMg = mine.reduce((t, o) => t + o.math.excessMg, 0);
-    const basePaise = baseOf.get(id) ?? 0;
-    const upadPaise = upadOf.get(id) ?? 0;
-    const penaltyPaise = settings.ghatPenalty
-      ? mine.reduce(
-          (t, o) => t + goldValuePaise(o.math.excessMg, settings.goldRate10Paise),
-          0,
-        )
-      : 0;
     return {
       id,
       name: k.name,
-      basePaise,
-      upadPaise,
-      penaltyPaise,
-      payablePaise: salaryPayable(basePaise, upadPaise, penaltyPaise),
+      ...salaryOf(id),
+      penaltyPaise: 0,
       orders: mine.length,
       weightMg: mine.reduce((t, o) => t + o.weightMg, 0),
       ghatMg: mine.reduce((t, o) => t + o.math.ghatMg, 0),
@@ -870,10 +991,10 @@ async function monthSummary(ym: string, settings: Settings) {
   });
 
   const salaryPaise = karigars.reduce((t, k) => t + k.basePaise, 0);
-  const penaltyPaise = karigars.reduce((t, k) => t + k.penaltyPaise, 0);
+  const penaltyPaise = 0;
   const goldPaise = goldValuePaise(gold.netMg, settings.goldRate10Paise);
   // the advances are part of the salary, so they are not counted again
-  const costPaise = expensePaise + salaryPaise - penaltyPaise;
+  const costPaise = expensePaise + salaryPaise;
 
   return {
     month: ym,
@@ -892,6 +1013,9 @@ async function monthSummary(ym: string, settings: Settings) {
 export type MonthSummary = Awaited<ReturnType<typeof monthSummary>>;
 
 export async function getReports(ym: string | undefined) {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
   const thisMonth = todayIST().slice(0, 7);
   const month = validMonth(ym, thisMonth);
@@ -904,6 +1028,9 @@ export async function getReports(ym: string | undefined) {
 }
 
 export async function getSalary(ym: string | undefined) {
+  "use cache: private";
+  cacheLife("minutes");
+  cacheTag("ledger");
   await requireSession();
   const today = todayIST();
   const thisMonth = today.slice(0, 7);

@@ -11,15 +11,43 @@ import {
   Stat,
   TableCard,
 } from "@/components/ui";
-import { getKarigarListWithWork } from "@/lib/data";
-import { grams } from "@/lib/format";
+import { getKarigarListWithWork, type KarigarSalaryBalance } from "@/lib/data";
+import { grams, niceMonth, rupees } from "@/lib/format";
+
+function SalaryStatus({ s }: { s: KarigarSalaryBalance }) {
+  if (s.payablePaise > 0) {
+    return (
+      <span className="tabular-nums">
+        <span className="font-medium">{rupees(s.payablePaise)}</span>
+        <span className="ml-1 text-xs text-muted">due</span>
+      </span>
+    );
+  }
+  if (s.payablePaise < 0) {
+    return (
+      <span className="tabular-nums text-neg">
+        <span className="font-medium">{rupees(s.payablePaise)}</span>
+        <span className="ml-1 text-xs">advance upad</span>
+      </span>
+    );
+  }
+  if (s.basePaise > 0 || s.totalUpadPaise > 0) {
+    return <span className="text-pos">Settled</span>;
+  }
+  return <span className="text-muted">—</span>;
+}
 
 export default function Page() {
   return (
     <>
       <PageTitle
         title="Karigar"
-        hint="Gold given/returned and ghat limit based only on running (non-delivered) orders."
+        hint="Gold given/returned, ghat limit on running orders, and salary / upad status."
+        right={
+          <Link href="/salary" className="btn-quiet border border-border">
+            Salary &amp; upad →
+          </Link>
+        }
       />
       <PartyForm type="karigar" />
       <div className="mt-4">
@@ -32,7 +60,7 @@ export default function Page() {
 }
 
 async function KarigarList() {
-  const { rows, settings } = await getKarigarListWithWork();
+  const { rows, settings, month } = await getKarigarListWithWork();
   if (rows.length === 0) {
     return <Empty>No karigar yet. Add the first one above.</Empty>;
   }
@@ -108,6 +136,10 @@ async function KarigarList() {
                   </div>
                 )}
               </div>
+              <div className="mt-2.5 flex items-center justify-between border-t border-border pt-2.5 text-xs">
+                <span className="text-muted">Salary ({niceMonth(month)})</span>
+                <SalaryStatus s={p.salary} />
+              </div>
             </Link>
           );
         })}
@@ -124,6 +156,7 @@ async function KarigarList() {
                 <th className="num">Running work</th>
                 <th className="num">Allowed ghat</th>
                 <th>Active ghat used</th>
+                <th className="num">Salary / upad</th>
                 <th className="num">Gold balance (fine)</th>
               </tr>
             </thead>
@@ -173,6 +206,14 @@ async function KarigarList() {
                         <LevelTag level={a.level} />
                       </div>
                       <GhatBar ghatMg={a.usedGhatMg} limitMg={a.allowedGhatMg} level={a.level} />
+                    </td>
+                    <td className="num">
+                      <SalaryStatus s={p.salary} />
+                      {p.salary.basePaise > 0 && (
+                        <div className="text-xs text-muted">
+                          {rupees(p.salary.basePaise)} / mo
+                        </div>
+                      )}
                     </td>
                     <td className="num">
                       <Balance value={p.goldMg} unit="gold" />

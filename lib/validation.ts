@@ -153,7 +153,11 @@ export const ghatSchema = z.object({
 });
 
 export const polishSchema = z.object({
-  orderId: z.string().trim(),
+  orderId: z
+    .string()
+    .trim()
+    .min(1, "Select an order")
+    .regex(/^[a-f0-9]{24}$/, "Select a valid order"),
   item: z.string().trim().min(1, "Enter the item").max(60, "Item is too long"),
   polisher: z.string().trim().max(60, "Name is too long"),
   sentWeight: weight,
@@ -212,7 +216,6 @@ export const settingsSchema = z.object({
   goldRate: unitsOrZero(2, 1_000_000_000, "gold rate"),
   wastage: unitsOrZero(2, 5_000, "wastage (0 to 50)"),
   ghatLimit: milligrams("the ghat limit", 0),
-  ghatPenalty: z.string(),
 });
 
 export function firstError(error: z.ZodError): string {

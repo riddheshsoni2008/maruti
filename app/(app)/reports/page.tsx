@@ -96,19 +96,24 @@ async function Reports({
       </TableCard>
 
       <div className="card mt-3 px-4 py-2">
-        <Line label={`Gold profit × ${rupees(settings.goldRate10Paise)} per 10 g`}>
-          {rupeesSigned(s.goldPaise)}
-        </Line>
+        {settings.goldRate10Paise > 0 && (
+          <Line label={`Gold profit × ${rupees(settings.goldRate10Paise)} per 10 g`}>
+            {rupeesSigned(s.goldPaise)}
+          </Line>
+        )}
         <Line label="Expenses">− {rupees(s.expensePaise)}</Line>
         <Line label="Karigar salary">− {rupees(s.salaryPaise)}</Line>
-        {s.penaltyPaise > 0 && (
-          <Line label="Ghat penalty cut from salary">+ {rupees(s.penaltyPaise)}</Line>
+        {settings.goldRate10Paise > 0 ? (
+          <Line label="Net profit" strong>
+            <span className={s.netPaise < 0 ? "text-neg" : "text-pos"}>
+              {rupeesSigned(s.netPaise)}
+            </span>
+          </Line>
+        ) : (
+          <Line label="Total cost (expenses + salary)" strong>
+            {rupees(s.costPaise)}
+          </Line>
         )}
-        <Line label="Net profit" strong>
-          <span className={s.netPaise < 0 ? "text-neg" : "text-pos"}>
-            {rupeesSigned(s.netPaise)}
-          </span>
-        </Line>
       </div>
       <p className="mt-2 text-xs text-muted">
         An order counts in the month it was delivered. Until it is delivered it

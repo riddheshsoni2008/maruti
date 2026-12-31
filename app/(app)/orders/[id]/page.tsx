@@ -110,7 +110,9 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
           sub={
             settings.goldRate10Paise > 0
               ? rupeesSigned(goldValuePaise(m.netMg, settings.goldRate10Paise))
-              : "Set the gold rate in Settings"
+              : m.processGhatMg > 0
+                ? `After ${m.ghatMg} + ${m.processGhatMg} mg ghat`
+                : `After ${m.ghatMg} mg ghat`
           }
         >
           <span className={m.netMg < 0 ? "text-neg" : "text-pos"}>
@@ -246,7 +248,9 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
                   <th className="num">Sent → Target</th>
                   <th className="num">Polish ghat</th>
                   <th className="num">Return</th>
-                  <th className="num">Net value</th>
+                  <th className="num">
+                    {settings.goldRate10Paise > 0 ? "Net value" : "Return fine"}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -263,7 +267,9 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
                     <td className="num text-neg">− {p.math.ghatMg} mg</td>
                     <td className="num text-pos">{grams(p.math.effectiveReturnMg)}</td>
                     <td className="num font-medium">
-                      {rupeesSigned(p.math.netPaise)}
+                      {settings.goldRate10Paise > 0
+                        ? rupeesSigned(p.math.netPaise)
+                        : grams(p.math.effectiveReturnFineMg)}
                     </td>
                   </tr>
                 ))}

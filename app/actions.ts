@@ -1,7 +1,7 @@
 "use server";
 
 import { ObjectId } from "mongodb";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { collections, PARTY_PATH } from "@/lib/db";
 import { fineMg } from "@/lib/format";
@@ -55,6 +55,7 @@ function fail(
 
 function done(prev: FormState, values?: Record<string, string>): FormState {
   // the balances changed, so every page that shows them must reload
+  updateTag("ledger");
   revalidatePath("/", "layout");
   return { n: prev.n + 1, values };
 }
@@ -103,6 +104,7 @@ export async function deleteParty(id: string): Promise<DeleteResult> {
   if (u) return { error: "Delete the upad (advance) entries of this name first." };
   await parties.deleteOne({ _id });
   await salary.deleteMany({ karigarId: _id });
+  updateTag("ledger");
   revalidatePath("/", "layout");
   redirect(PARTY_PATH[party.type]);
 }
@@ -157,6 +159,7 @@ export async function deleteGold(id: string): Promise<DeleteResult> {
   if (!_id) return { error: "Not found" };
   const { gold } = await collections();
   await gold.deleteOne({ _id });
+  updateTag("ledger");
   revalidatePath("/", "layout");
   return {};
 }
@@ -197,6 +200,7 @@ export async function deleteMoney(id: string): Promise<DeleteResult> {
   if (!_id) return { error: "Not found" };
   const { money } = await collections();
   await money.deleteOne({ _id });
+  updateTag("ledger");
   revalidatePath("/", "layout");
   return {};
 }
@@ -228,6 +232,7 @@ export async function deleteExpense(id: string): Promise<DeleteResult> {
   if (!_id) return { error: "Not found" };
   const { expenses } = await collections();
   await expenses.deleteOne({ _id });
+  updateTag("ledger");
   revalidatePath("/", "layout");
   return {};
 }
@@ -239,7 +244,7 @@ export async function saveSettings(
   formData: FormData,
 ): Promise<FormState> {
   await requireSession();
-  const values = read(formData, ["goldRate", "wastage", "ghatLimit", "ghatPenalty"]);
+  const values = read(formData, ["goldRate", "wastage", "ghatLimit"]);
   const parsed = settingsSchema.safeParse(values);
   if (!parsed.success) return fail(prev, firstError(parsed.error), values);
 
@@ -251,7 +256,7 @@ export async function saveSettings(
         goldRate10Paise: parsed.data.goldRate,
         wastageBp: parsed.data.wastage,
         ghatLimitMg: parsed.data.ghatLimit,
-        ghatPenalty: parsed.data.ghatPenalty === "on",
+        ghatPenalty: false,
         updatedAt: new Date(),
       },
     },
@@ -312,6 +317,7 @@ export async function addOrder(
     note,
     createdAt: new Date(),
   });
+  updateTag("ledger");
   revalidatePath("/", "layout");
   redirect(`/orders/${_id}`);
 }
@@ -381,6 +387,7 @@ export async function deleteOrder(id: string): Promise<DeleteResult> {
     polish.updateMany({ orderId: _id }, { $set: { orderId: null } }),
   ]);
   await orders.deleteOne({ _id });
+  updateTag("ledger");
   revalidatePath("/", "layout");
   redirect("/orders");
 }
@@ -423,6 +430,7 @@ export async function deleteGhat(id: string): Promise<DeleteResult> {
   if (!_id) return { error: "Not found" };
   const { ghat } = await collections();
   await ghat.deleteOne({ _id });
+  updateTag("ledger");
   revalidatePath("/", "layout");
   return {};
 }
@@ -469,16 +477,12 @@ export async function addPolish(
     return fail(prev, "Sent weight must be greater than or equal to target weight", values);
   }
 
-  let orderId: ObjectId | null = null;
-  if (parsed.data.orderId) {
-    orderId = parseId(parsed.data.orderId);
-    if (!orderId) return fail(prev, "Invalid order selected", values);
-    const { orders } = await collections();
-    const exists = await orders.findOne({ _id: orderId }, { projection: { _id: 1 } });
-    if (!exists) return fail(prev, "Order not found", values);
-  }
+  const orderId = parseId(parsed.data.orderId);
+  if (!orderId) return fail(prev, "Select an order", values);
+  const { orders, polish } = await collections();
+  const exists = await orders.findOne({ _id: orderId }, { projection: { _id: 1 } });
+  if (!exists) return fail(prev, "Order not found", values);
 
-  const { polish } = await collections();
   await polish.insertOne({
     _id: new ObjectId(),
     orderId,
@@ -528,6 +532,7 @@ export async function deletePolish(id: string): Promise<DeleteResult> {
   if (!_id) return { error: "Not found" };
   const { polish } = await collections();
   await polish.deleteOne({ _id });
+  updateTag("ledger");
   revalidatePath("/", "layout");
   return {};
 }
@@ -566,6 +571,7 @@ export async function deleteUpad(id: string): Promise<DeleteResult> {
   if (!_id) return { error: "Not found" };
   const { upad } = await collections();
   await upad.deleteOne({ _id });
+  updateTag("ledger");
   revalidatePath("/", "layout");
   return {};
 }

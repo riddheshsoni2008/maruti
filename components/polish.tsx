@@ -105,16 +105,19 @@ function PolishFields({
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
         <div className="col-span-2 sm:col-span-3">
           <label className="label" htmlFor="pl-order">
-            Link order (optional)
+            Order
           </label>
           <select
             id="pl-order"
             name="orderId"
             className="input"
+            required
             value={orderId}
             onChange={(e) => pickOrder(e.target.value)}
           >
-            <option value="">No order (general polish)</option>
+            <option value="" disabled>
+              Select an order…
+            </option>
             {orderOptions.map((o) => (
               <option key={o.id} value={o.id}>
                 #{o.no} {o.item} — {grams(o.weightMg)} ({o.karigarName})
@@ -369,18 +372,25 @@ function PolishFields({
                 {grams(preview.effectiveReturnMg)}
               </span>
             </Stat>
-            <Stat
-              label="Net profit (value)"
-              sub={
-                goldRate10Paise > 0
-                  ? `${rupees(goldRate10Paise)} / 10 g`
-                  : "Set gold rate in Settings"
-              }
-            >
-              <span className={preview.netPaise < 0 ? "text-neg" : "text-accent"}>
-                {rupeesSigned(preview.netPaise)}
-              </span>
-            </Stat>
+            {goldRate10Paise > 0 ? (
+              <Stat
+                label="Net profit (value)"
+                sub={`${rupees(goldRate10Paise)} / 10 g`}
+              >
+                <span className={preview.netPaise < 0 ? "text-neg" : "text-accent"}>
+                  {rupeesSigned(preview.netPaise)}
+                </span>
+              </Stat>
+            ) : (
+              <Stat
+                label="Fine return"
+                sub={touchBp !== null ? `Touch ${plain(touchBp)}%` : undefined}
+              >
+                <span className="text-accent">
+                  {grams(preview.effectiveReturnFineMg)}
+                </span>
+              </Stat>
+            )}
           </div>
 
           <div className="px-1">

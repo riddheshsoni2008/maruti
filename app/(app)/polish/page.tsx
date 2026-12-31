@@ -8,7 +8,6 @@ import {
   Line,
   Loading,
   MonthNav,
-  Notice,
   PageTitle,
   SectionTitle,
   Stat,
@@ -30,7 +29,7 @@ export default function Page({ searchParams }: PageProps<"/polish">) {
     <>
       <PageTitle
         title="Polish (Palish)"
-        hint="Track extra gold removed in polish, manual polish ghat (350–400 mg or exact), return balance, and net profit."
+        hint="Track extra gold removed in polish, manual polish ghat (350–400 mg or exact), and return balance."
       />
       <Suspense fallback={<Loading />}>
         <PolishContent searchParams={searchParams} />
@@ -48,20 +47,10 @@ async function PolishContent({
   const data = await getPolishPage(typeof m === "string" ? m : undefined);
   const { rows, totals, orderOptions, settings, month, thisMonth, today } = data;
 
+  const hasRate = settings.goldRate10Paise > 0;
+
   return (
     <>
-      {settings.goldRate10Paise === 0 && (
-        <div className="mb-4">
-          <Notice level="info">
-            Set today&apos;s gold rate in{" "}
-            <Link href="/settings" className="font-medium text-accent hover:underline">
-              Settings
-            </Link>{" "}
-            to see polish ghat loss and net profit in rupees.
-          </Notice>
-        </div>
-      )}
-
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <MonthNav path="/polish" month={month} thisMonth={thisMonth} />
         {totals.pendingCount > 0 && (
@@ -88,26 +77,46 @@ async function PolishContent({
         >
           <span className="text-pos">{grams(totals.effectiveReturnMg)}</span>
         </Stat>
-        <Stat
-          label="Net profit (value)"
-          className="border-accent/40"
-          sub={
-            totals.chargePaise > 0
-              ? `After ${rupees(totals.chargePaise)} charge`
-              : `${niceMonth(month)}`
-          }
-        >
-          <span className={totals.netPaise < 0 ? "text-neg" : "text-accent"}>
-            {rupeesSigned(totals.netPaise)}
-          </span>
-        </Stat>
+        {hasRate ? (
+          <Stat
+            label="Net profit (value)"
+            className="border-accent/40"
+            sub={
+              totals.chargePaise > 0
+                ? `After ${rupees(totals.chargePaise)} charge`
+                : `${niceMonth(month)}`
+            }
+          >
+            <span className={totals.netPaise < 0 ? "text-neg" : "text-accent"}>
+              {rupeesSigned(totals.netPaise)}
+            </span>
+          </Stat>
+        ) : (
+          <Stat
+            label="Polish charge"
+            className="border-accent/40"
+            sub={`${rows.length} entr${rows.length === 1 ? "y" : "ies"} in ${niceMonth(month)}`}
+          >
+            {rupees(totals.chargePaise)}
+          </Stat>
+        )}
       </div>
 
-      <PolishForm
-        orderOptions={orderOptions}
-        today={today}
-        goldRate10Paise={settings.goldRate10Paise}
-      />
+      {orderOptions.length === 0 ? (
+        <Empty>
+          Add an{" "}
+          <Link href="/orders" className="text-accent hover:underline">
+            order
+          </Link>{" "}
+          first, then polish entries can be added here.
+        </Empty>
+      ) : (
+        <PolishForm
+          orderOptions={orderOptions}
+          today={today}
+          goldRate10Paise={settings.goldRate10Paise}
+        />
+      )}
 
       <SectionTitle>Polish entries in {niceMonth(month)}</SectionTitle>
 
@@ -194,11 +203,19 @@ async function PolishContent({
                 )}
 
                 <div className="mt-3 border-t border-border pt-3">
-                  <Line label="Net value (after ghat & charge)" strong>
-                    <span className={r.math.netPaise < 0 ? "text-neg" : "text-pos"}>
-                      {rupeesSigned(r.math.netPaise)}
-                    </span>
-                  </Line>
+                  {hasRate ? (
+                    <Line label="Net value (after ghat & charge)" strong>
+                      <span className={r.math.netPaise < 0 ? "text-neg" : "text-pos"}>
+                        {rupeesSigned(r.math.netPaise)}
+                      </span>
+                    </Line>
+                  ) : (
+                    <Line label="Return fine" strong>
+                      <span className="text-pos">
+                        {grams(r.math.effectiveReturnFineMg)}
+                      </span>
+                    </Line>
+                  )}
                   {r.chargePaise > 0 && (
                     <p className="text-xs text-muted">
                       Polish charge: {rupees(r.chargePaise)}
@@ -232,7 +249,7 @@ async function PolishContent({
                     <th className="num">Polish ghat</th>
                     <th className="num">Return</th>
                     <th className="num">Charge</th>
-                    <th className="num">Net profit</th>
+                    <th className="num">{hasRate ? "Net profit" : "Return fine"}</th>
                     <th />
                   </tr>
                 </thead>
@@ -303,12 +320,20 @@ async function PolishContent({
                         {r.chargePaise > 0 ? rupees(r.chargePaise) : "—"}
                       </td>
                       <td className="num font-medium">
-                        <span className={r.math.netPaise < 0 ? "text-neg" : "text-pos"}>
-                          {rupeesSigned(r.math.netPaise)}
-                        </span>
-                        <div className="text-xs font-normal text-muted">
-                          fine {grams(r.math.effectiveReturnFineMg)}
-                        </div>
+                        {hasRate ? (
+                          <>
+                            <span className={r.math.netPaise < 0 ? "text-neg" : "text-pos"}>
+                              {rupeesSigned(r.math.netPaise)}
+                            </span>
+                            <div className="text-xs font-normal text-muted">
+                              fine {grams(r.math.effectiveReturnFineMg)}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="text-pos">
+                            {grams(r.math.effectiveReturnFineMg)}
+                          </span>
+                        )}
                       </td>
                       <td className="num">
                         <DeleteButton id={r.id} action={deletePolish} />

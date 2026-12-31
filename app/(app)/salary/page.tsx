@@ -1,17 +1,15 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { deleteUpad } from "@/app/actions";
-import { DeleteButton, SalaryForm, UpadForm } from "@/components/forms";
-import { Empty, Line, Loading, MonthNav, PageTitle } from "@/components/ui";
+import { KarigarSalaryCard } from "@/components/party";
+import { Empty, Loading, MonthNav, PageTitle } from "@/components/ui";
 import { getSalary } from "@/lib/data";
-import { niceDate, niceMonth, rupees, rupeesSigned } from "@/lib/format";
 
 export default function Page({ searchParams }: PageProps<"/salary">) {
   return (
     <>
       <PageTitle
         title="Salary and upad"
-        hint="Monthly salary, advances (upad) and what is left to pay at month end."
+        hint="Monthly salary, advances (upad) carried forward from earlier months, and what is left to pay."
       />
       <Suspense fallback={<Loading />}>
         <Salary searchParams={searchParams} />
@@ -27,7 +25,7 @@ async function Salary({
 }) {
   const { m } = await searchParams;
   const data = await getSalary(typeof m === "string" ? m : undefined);
-  const { month, thisMonth, settings } = data;
+  const { month, thisMonth } = data;
   // a new advance goes on today when this month is open, else on the 1st
   const day = month === thisMonth ? data.today : `${month}-01`;
 
@@ -49,69 +47,17 @@ async function Salary({
         <MonthNav path="/salary" month={month} thisMonth={thisMonth} />
       </div>
       <div className="space-y-4">
-        {data.karigars.map((k) => {
-          const upad = data.upad.filter((u) => u.karigarId === k.id);
-          return (
-            <section key={k.id} className="card p-4">
-              <h2 className="text-base font-semibold">{k.name}</h2>
-              <div className="mt-2">
-                <Line label={`Salary for ${niceMonth(month)}`}>
-                  {rupees(k.basePaise)}
-                </Line>
-                <Line label="Upad this month">− {rupees(k.upadPaise)}</Line>
-                {settings.ghatPenalty && (
-                  <Line label="Ghat penalty (ghat above limit × gold rate)">
-                    − {rupees(k.penaltyPaise)}
-                  </Line>
-                )}
-                <Line label="To pay at month end" strong>
-                  <span className={k.payablePaise < 0 ? "text-neg" : ""}>
-                    {rupeesSigned(k.payablePaise)}
-                  </span>
-                </Line>
-                {k.payablePaise < 0 && (
-                  <p className="mt-1 text-xs text-neg">
-                    Upad is more than the salary. {rupees(k.payablePaise)} is to
-                    be taken back from {k.name}.
-                  </p>
-                )}
-              </div>
-
-              <div className="mt-4 border-t border-border pt-4">
-                <UpadForm karigarId={k.id} today={day} />
-              </div>
-              {upad.length > 0 && (
-                <table className="table mt-3">
-                  <tbody>
-                    {upad.map((u) => (
-                      <tr key={u.id}>
-                        <td className="whitespace-nowrap">{niceDate(u.date)}</td>
-                        <td className="num font-medium">{rupees(u.amountPaise)}</td>
-                        <td className="text-muted">{u.note}</td>
-                        <td className="num w-0">
-                          <DeleteButton id={u.id} action={deleteUpad} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-
-              <div className="mt-4 border-t border-border pt-4">
-                <SalaryForm
-                  key={`${k.basePaise}-${month}`}
-                  karigarId={k.id}
-                  month={month}
-                  amount={k.basePaise ? String(k.basePaise / 100) : ""}
-                />
-                <p className="mt-2 text-xs text-muted">
-                  The salary stays the same every month from the chosen month,
-                  until a new one is saved.
-                </p>
-              </div>
-            </section>
-          );
-        })}
+        {data.karigars.map((k) => (
+          <KarigarSalaryCard
+            key={k.id}
+            karigarId={k.id}
+            name={k.name}
+            month={month}
+            today={day}
+            salary={k}
+            upadRows={data.upad.filter((u) => u.karigarId === k.id)}
+          />
+        ))}
       </div>
     </>
   );

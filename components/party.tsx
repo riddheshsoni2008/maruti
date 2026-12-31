@@ -1,22 +1,26 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { deleteGold, deleteMoney, deleteParty } from "@/app/actions";
+import { deleteGold, deleteMoney, deleteParty, deleteUpad } from "@/app/actions";
 import {
   getKarigarActiveWork,
+  getKarigarSalary,
   getParty,
   listParties,
   LIST_LIMIT,
   type GoldRow,
+  type KarigarSalaryBalance,
+  type UpadRow,
 } from "@/lib/data";
 import { ORDER_STATUS_LABEL, PARTY_PATH, type Dir, type PartyType } from "@/lib/db";
-import { grams, niceDate, rupees, touch } from "@/lib/format";
-import { DeleteButton, GoldForm, MoneyForm } from "./forms";
+import { grams, niceDate, niceMonth, rupees, touch } from "@/lib/format";
+import { DeleteButton, GoldForm, MoneyForm, SalaryForm, UpadForm } from "./forms";
 import {
   Balance,
   DirTag,
   Empty,
   GhatBar,
   LevelTag,
+  Line,
   SectionTitle,
   Stat,
   TableCard,
@@ -152,6 +156,105 @@ export function GoldTable({
   );
 }
 
+export function KarigarSalaryCard({
+  karigarId,
+  name,
+  month,
+  today,
+  salary,
+  upadRows,
+}: {
+  karigarId: string;
+  name?: string;
+  month: string;
+  today: string;
+  salary: KarigarSalaryBalance;
+  upadRows: UpadRow[];
+}) {
+  return (
+    <section className="card p-4">
+      {name && <h2 className="text-base font-semibold">{name}</h2>}
+      <div className={name ? "mt-2" : ""}>
+        <Line label={`Salary for ${niceMonth(month)}`}>
+          {rupees(salary.basePaise)}
+        </Line>
+        {salary.prevBalancePaise < 0 && (
+          <Line label="Previous advance (upad)">
+            − {rupees(salary.prevBalancePaise)}
+          </Line>
+        )}
+        {salary.prevBalancePaise > 0 && (
+          <Line label="Previous unpaid salary">
+            + {rupees(salary.prevBalancePaise)}
+          </Line>
+        )}
+        <Line label={`Upad in ${niceMonth(month)}`}>
+          − {rupees(salary.upadPaise)}
+        </Line>
+        {salary.payablePaise > 0 ? (
+          <Line label="To pay at month end" strong>
+            {rupees(salary.payablePaise)}
+          </Line>
+        ) : salary.payablePaise === 0 ? (
+          <Line label="Salary due" strong>
+            <span className="text-pos">₹0 (Settled)</span>
+          </Line>
+        ) : (
+          <Line label="Advance (upad) with karigar" strong>
+            <span className="text-neg">{rupees(salary.payablePaise)}</span>
+          </Line>
+        )}
+        {salary.payablePaise < 0 && (
+          <p className="mt-1 text-xs text-neg">
+            {rupees(salary.payablePaise)} paid in advance (upad)
+            {name ? ` to ${name}` : ""} — no salary due.
+          </p>
+        )}
+        {(salary.totalEarnedPaise > 0 || salary.totalUpadPaise > 0) && (
+          <p className="mt-1.5 text-xs text-muted tabular-nums">
+            Total salary till {niceMonth(month)}: {rupees(salary.totalEarnedPaise)} · Total
+            upad / paid: {rupees(salary.totalUpadPaise)}
+          </p>
+        )}
+      </div>
+
+      <div className="mt-4 border-t border-border pt-4">
+        <UpadForm karigarId={karigarId} today={today} />
+      </div>
+      {upadRows.length > 0 && (
+        <table className="table mt-3">
+          <tbody>
+            {upadRows.map((u) => (
+              <tr key={u.id}>
+                <td className="whitespace-nowrap">{niceDate(u.date)}</td>
+                <td className="num font-medium">{rupees(u.amountPaise)}</td>
+                <td className="text-muted">{u.note}</td>
+                <td className="num w-0">
+                  <DeleteButton id={u.id} action={deleteUpad} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      <div className="mt-4 border-t border-border pt-4">
+        <SalaryForm
+          key={`${salary.basePaise}-${month}`}
+          karigarId={karigarId}
+          month={month}
+          amount={salary.basePaise ? String(salary.basePaise / 100) : ""}
+        />
+        <p className="mt-2 text-xs text-muted">
+          The salary stays the same every month from the chosen month, until a
+          new one is saved. Previous months&apos; advance upad carries forward
+          automatically.
+        </p>
+      </div>
+    </section>
+  );
+}
+
 export async function PartyDetail({
   type,
   params,
@@ -160,10 +263,12 @@ export async function PartyDetail({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const party = await getParty(id, type);
+  const [party, activeWork, salaryData] = await Promise.all([
+    getParty(id, type),
+    type === "karigar" ? getKarigarActiveWork(id) : null,
+    type === "karigar" ? getKarigarSalary(id) : null,
+  ]);
   if (!party) notFound();
-  const activeWork =
-    type === "karigar" ? await getKarigarActiveWork(id) : null;
 
   const { plural, gold: words, money: moneyWords } = WORDS[type];
   const [gold1, gold2] = pair(words);
@@ -339,6 +444,29 @@ export async function PartyDetail({
       <div className="mt-3">
         <GoldTable rows={party.gold} out={words.out} inn={words.inn} />
       </div>
+
+      {salaryData && (
+        <>
+          <div className="mt-8 mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-medium text-muted">
+              Salary and upad ({niceMonth(salaryData.month)})
+            </h2>
+            <Link
+              href="/salary"
+              className="text-xs text-accent hover:underline"
+            >
+              All karigar salary →
+            </Link>
+          </div>
+          <KarigarSalaryCard
+            karigarId={party.id}
+            month={salaryData.month}
+            today={salaryData.today}
+            salary={salaryData}
+            upadRows={salaryData.upad}
+          />
+        </>
+      )}
 
       {moneyWords && (
         <>

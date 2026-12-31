@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useId, useState, useTransition } from "react";
 import {
   addExpense,
   addGhat,
@@ -1000,7 +1000,7 @@ export function OrderStatusForm({
 export function UpadForm({ karigarId, today }: { karigarId: string; today: string }) {
   const [state, action, pending] = useActionState(addUpad, START);
   const v = state.values;
-  const id = `u-${karigarId}`;
+  const id = useId();
   return (
     <form action={action} onSubmit={(e) => pending && e.preventDefault()}>
       <input type="hidden" name="karigarId" value={karigarId} />
@@ -1068,7 +1068,7 @@ export function SalaryForm({
   amount: string;
 }) {
   const [state, action, pending] = useActionState(setSalary, START);
-  const id = `s-${karigarId}`;
+  const id = useId();
   return (
     <form action={action} onSubmit={(e) => pending && e.preventDefault()}>
       <input type="hidden" name="karigarId" value={karigarId} />
@@ -1115,12 +1115,10 @@ export function SettingsForm({
   goldRate,
   wastage,
   ghatLimit,
-  ghatPenalty,
 }: {
   goldRate: string;
   wastage: string;
   ghatLimit: string;
-  ghatPenalty: boolean;
 }) {
   const [state, action, pending] = useActionState(saveSettings, START);
   const v = state.values;
@@ -1133,7 +1131,7 @@ export function SettingsForm({
       <div key={state.n} className="grid grid-cols-2 gap-3 sm:grid-cols-6">
         <div className="col-span-2 sm:col-span-2">
           <label className="label" htmlFor="st-rate">
-            Gold rate (₹ per 10 g)
+            Gold rate (₹ per 10 g, optional)
           </label>
           <input
             id="st-rate"
@@ -1160,7 +1158,7 @@ export function SettingsForm({
         </div>
         <div className="sm:col-span-2">
           <label className="label" htmlFor="st-limit">
-            Ghat limit (mg per 100 g)
+            Karigar ghat limit (mg per 100 g)
           </label>
           <input
             id="st-limit"
@@ -1172,16 +1170,7 @@ export function SettingsForm({
             defaultValue={v?.ghatLimit ?? ghatLimit}
           />
         </div>
-        <label className="col-span-2 flex items-center gap-2 text-sm sm:col-span-4">
-          <input
-            type="checkbox"
-            name="ghatPenalty"
-            defaultChecked={v ? v.ghatPenalty === "on" : ghatPenalty}
-            className="h-4 w-4 accent-[var(--accent)]"
-          />
-          Cut ghat above the limit from the karigar&apos;s salary
-        </label>
-        <div className="col-span-2 flex items-end justify-end sm:col-span-2">
+        <div className="col-span-2 flex items-end justify-end sm:col-span-6">
           <Submit pending={pending}>Save</Submit>
         </div>
       </div>

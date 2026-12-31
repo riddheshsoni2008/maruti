@@ -198,11 +198,46 @@ export function orderMonth(o: { date: string; deliveredAt: string | null }): str
   return (o.deliveredAt || o.date).slice(0, 7);
 }
 
-/** payable = salary - advances of that month - ghat penalty */
+function monthIndex(ym: string): number {
+  const [y, m] = ym.split("-").map(Number);
+  return y * 12 + (m - 1);
+}
+
+/**
+ * Given a karigar's salary records (sorted ascending by `fromMonth`),
+ * returns the active monthly salary for `ym` and total salary earned across
+ * all months strictly before `ym`.
+ */
+export function karigarSalaryTotals(
+  history: { fromMonth: string; amountPaise: number }[],
+  ym: string,
+): { basePaise: number; prevEarnedPaise: number } {
+  const eligible = history.filter((s) => s.fromMonth <= ym);
+  if (eligible.length === 0) return { basePaise: 0, prevEarnedPaise: 0 };
+
+  const byMonth = new Map<string, number>();
+  for (const s of eligible) byMonth.set(s.fromMonth, s.amountPaise);
+  const steps = [...byMonth.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+
+  const target = monthIndex(ym);
+  let prevEarnedPaise = 0;
+  for (let i = 0; i < steps.length; i++) {
+    const start = monthIndex(steps[i][0]);
+    const end =
+      i + 1 < steps.length ? Math.min(monthIndex(steps[i + 1][0]), target) : target;
+    prevEarnedPaise += Math.max(0, end - start) * steps[i][1];
+  }
+  return {
+    basePaise: steps[steps.length - 1][1],
+    prevEarnedPaise,
+  };
+}
+
+/** payable = previous carry-forward + salary of that month - upad of that month */
 export function salaryPayable(
   basePaise: number,
   upadPaise: number,
-  penaltyPaise: number,
+  prevBalancePaise = 0,
 ): number {
-  return basePaise - upadPaise - penaltyPaise;
+  return prevBalancePaise + basePaise - upadPaise;
 }

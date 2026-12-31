@@ -9,7 +9,7 @@ export default function Page() {
     <>
       <PageTitle
         title="Settings"
-        hint="Today's gold rate and the defaults used for orders."
+        hint="Karigar ghat limit and default order wastage."
       />
       <Suspense fallback={<Loading />}>
         <Settings />
@@ -26,12 +26,11 @@ async function Settings() {
         goldRate={s.goldRate10Paise ? String(s.goldRate10Paise / 100) : ""}
         wastage={plain(s.wastageBp)}
         ghatLimit={String(s.ghatLimitMg)}
-        ghatPenalty={s.ghatPenalty}
       />
       <p className="mt-3 text-xs text-muted">
-        The gold rate is for 10 grams. Rupee profit everywhere uses this rate,
-        so change it when the market rate changes. The ghat limit applies to
-        every order: 800 means 800 mg allowed on each 100 g of order weight.
+        The ghat limit is for each karigar on every order: 800 means 800 mg
+        allowed per 100 g of order weight. Gold rate is optional — leave 0 for
+        pure gold-to-gold accounting.
       </p>
     </>
   );

@@ -154,6 +154,7 @@ function SidebarNavList({ onNavigate }: { onNavigate?: () => void }) {
           <li key={l.href}>
             <Link
               href={l.href}
+              prefetch={true}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
               className={`flex min-h-[40px] items-center gap-2.5 rounded-lg border-l-[3px] px-3 text-sm transition-colors ${

@@ -81,6 +81,7 @@ async function Orders({
           <Link
             key={t.show}
             href={t.show === "open" ? "/orders" : `/orders?s=${t.show}`}
+            prefetch={true}
             className={`rounded-lg px-3 py-1.5 text-sm whitespace-nowrap ${
               t.show === show
                 ? "bg-accent-soft text-accent font-medium"

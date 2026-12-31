@@ -67,9 +67,10 @@ function LenaDena({
 async function Dashboard() {
   const d = await getDashboard();
   const p = d.profit;
+  const hasRate = d.settings.goldRate10Paise > 0;
   return (
     <>
-      {(d.warnings.length > 0 || d.settings.goldRate10Paise === 0) && (
+      {d.warnings.length > 0 && (
         <div className="mb-4 space-y-2">
           {d.warnings.map((o) => (
             <Notice key={o.id} level={o.math.level === "red" ? "red" : "amber"}>
@@ -82,30 +83,27 @@ async function Dashboard() {
                 : "Near the limit."}
             </Notice>
           ))}
-          {d.settings.goldRate10Paise === 0 && (
-            <Notice level="info">
-              Set today&apos;s gold rate in{" "}
-              <Link href="/settings" className="font-medium text-accent hover:underline">
-                Settings
-              </Link>{" "}
-              to see the profit in rupees.
-            </Notice>
-          )}
         </div>
       )}
 
-      <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div
+        className={`mb-3 grid grid-cols-2 gap-3 ${
+          hasRate ? "sm:grid-cols-4" : "sm:grid-cols-3"
+        }`}
+      >
         <Stat
           label={`Gold profit ${niceMonth(d.month)}`}
           className="border-accent/40"
         >
           <span className="text-accent">{gramsSigned(p.gold.netMg)}</span>
         </Stat>
-        <Stat label="Net profit in rupees">
-          <span className={p.netPaise < 0 ? "text-neg" : ""}>
-            {rupeesSigned(p.netPaise)}
-          </span>
-        </Stat>
+        {hasRate && (
+          <Stat label="Net profit in rupees">
+            <span className={p.netPaise < 0 ? "text-neg" : ""}>
+              {rupeesSigned(p.netPaise)}
+            </span>
+          </Stat>
+        )}
         <Stat label="Total cost this month" sub="Expenses + salary">
           {rupees(p.costPaise)}
         </Stat>
@@ -123,19 +121,24 @@ async function Dashboard() {
         <Line label="Gold profit" strong>
           {gramsSigned(p.gold.netMg)}
         </Line>
-        <Line label={`Gold profit × ${rupees(d.settings.goldRate10Paise)} per 10 g`}>
-          {rupeesSigned(p.goldPaise)}
-        </Line>
+        {hasRate && (
+          <Line label={`Gold profit × ${rupees(d.settings.goldRate10Paise)} per 10 g`}>
+            {rupeesSigned(p.goldPaise)}
+          </Line>
+        )}
         <Line label="Expenses">− {rupees(p.expensePaise)}</Line>
         <Line label="Karigar salary">− {rupees(p.salaryPaise)}</Line>
-        {p.penaltyPaise > 0 && (
-          <Line label="Ghat penalty cut from salary">+ {rupees(p.penaltyPaise)}</Line>
+        {hasRate ? (
+          <Line label="Net profit" strong>
+            <span className={p.netPaise < 0 ? "text-neg" : "text-pos"}>
+              {rupeesSigned(p.netPaise)}
+            </span>
+          </Line>
+        ) : (
+          <Line label="Total cost (expenses + salary)" strong>
+            {rupees(p.costPaise)}
+          </Line>
         )}
-        <Line label="Net profit" strong>
-          <span className={p.netPaise < 0 ? "text-neg" : "text-pos"}>
-            {rupeesSigned(p.netPaise)}
-          </span>
-        </Line>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
