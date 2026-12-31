@@ -84,14 +84,17 @@ function GoldFields({
   today,
   first,
   second,
+  showFine,
 }: {
   values: Values;
   today: string;
   first: { value: "out" | "in"; label: string };
   second: { value: "out" | "in"; label: string };
+  showFine: boolean;
 }) {
   const [weight, setWeight] = useState(values?.weight ?? "");
   const [touch, setTouch] = useState(values?.touch ?? "");
+  const id = useId();
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
       <div className="col-span-2 sm:col-span-2">
@@ -103,11 +106,11 @@ function GoldFields({
         />
       </div>
       <div className="sm:col-span-2">
-        <label className="label" htmlFor="g-weight">
+        <label className="label" htmlFor={`${id}-weight`}>
           Weight (g)
         </label>
         <input
-          id="g-weight"
+          id={`${id}-weight`}
           name="weight"
           className="input"
           inputMode="decimal"
@@ -119,27 +122,27 @@ function GoldFields({
         />
       </div>
       <div className="sm:col-span-2">
-        <label className="label" htmlFor="g-touch">
+        <label className="label" htmlFor={`${id}-touch`}>
           Touch (%)
         </label>
         <input
-          id="g-touch"
+          id={`${id}-touch`}
           name="touch"
           className="input"
           inputMode="decimal"
           autoComplete="off"
-          placeholder="91.60"
+          placeholder={showFine ? "91.60" : "92"}
           required
           defaultValue={values?.touch ?? ""}
           onChange={(e) => setTouch(e.target.value)}
         />
       </div>
       <div className="sm:col-span-2">
-        <label className="label" htmlFor="g-date">
+        <label className="label" htmlFor={`${id}-date`}>
           Date
         </label>
         <input
-          id="g-date"
+          id={`${id}-date`}
           name="date"
           type="date"
           className="input"
@@ -147,12 +150,12 @@ function GoldFields({
           defaultValue={values?.date || today}
         />
       </div>
-      <div className="sm:col-span-2">
-        <label className="label" htmlFor="g-note">
+      <div className={showFine ? "sm:col-span-2" : "col-span-2 sm:col-span-4"}>
+        <label className="label" htmlFor={`${id}-note`}>
           Note
         </label>
         <input
-          id="g-note"
+          id={`${id}-note`}
           name="note"
           className="input"
           maxLength={200}
@@ -161,12 +164,14 @@ function GoldFields({
           defaultValue={values?.note ?? ""}
         />
       </div>
-      <div className="col-span-2 sm:col-span-2">
-        <span className="label">Fine gold</span>
-        <div className="flex h-[38px] items-center text-sm font-medium tabular-nums">
-          {finePreview(weight, touch)}
+      {showFine && (
+        <div className="col-span-2 sm:col-span-2">
+          <span className="label">Fine gold</span>
+          <div className="flex h-[38px] items-center text-sm font-medium tabular-nums">
+            {finePreview(weight, touch)}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -200,6 +205,7 @@ export function GoldForm({
         today={today}
         first={first}
         second={second}
+        showFine={kind !== "karigar"}
       />
       <div className="mt-4 flex justify-end">
         <Submit pending={pending}>Add gold entry</Submit>

@@ -107,10 +107,12 @@ export function GoldTable({
   rows,
   out,
   inn,
+  showFine = true,
 }: {
   rows: GoldRow[];
   out: string;
   inn: string;
+  showFine?: boolean;
 }) {
   if (rows.length === 0) return <Empty>No gold entries yet.</Empty>;
   return (
@@ -123,7 +125,7 @@ export function GoldTable({
               <th>Type</th>
               <th className="num">Weight</th>
               <th className="num">Touch</th>
-              <th className="num">Fine</th>
+              {showFine && <th className="num">Fine</th>}
               <th>Note</th>
               <th />
             </tr>
@@ -135,9 +137,11 @@ export function GoldTable({
                 <td>
                   <DirTag dir={r.dir} out={out} inn={inn} />
                 </td>
-                <td className="num">{grams(r.weightMg)}</td>
+                <td className="num font-medium">{grams(r.weightMg)}</td>
                 <td className="num text-muted">{touch(r.touchBp)}</td>
-                <td className="num font-medium">{grams(r.fineMg)}</td>
+                {showFine && (
+                  <td className="num font-medium">{grams(r.fineMg)}</td>
+                )}
                 <td className="text-muted">{r.note}</td>
                 <td className="num">
                   <DeleteButton id={r.id} action={deleteGold} />
@@ -273,9 +277,12 @@ export async function PartyDetail({
   const { plural, gold: words, money: moneyWords } = WORDS[type];
   const [gold1, gold2] = pair(words);
   const goldTotal = { out: party.goldOut, in: party.goldIn };
+  const weightTotal = { out: party.goldWeightOut, in: party.goldWeightIn };
   const moneyTotal = { out: party.moneyOut, in: party.moneyIn };
   const goldBalance = party.goldOut - party.goldIn;
+  const weightBalance = party.goldWeightOut - party.goldWeightIn;
   const moneyBalance = party.moneyOut - party.moneyIn;
+  const isKarigar = type === "karigar";
 
   return (
     <>
@@ -304,21 +311,53 @@ export async function PartyDetail({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Stat label={`Gold ${gold1.label.toLowerCase()} (fine)`}>
-          {grams(goldTotal[gold1.value])}
-        </Stat>
-        <Stat label={`Gold ${gold2.label.toLowerCase()} (fine)`}>
-          {grams(goldTotal[gold2.value])}
-        </Stat>
-        <Stat label="Gold balance" className="col-span-2 sm:col-span-1">
-          {goldBalance === 0 ? (
-            <span className="text-muted">Settled</span>
-          ) : (
-            <Balance value={goldBalance} unit="gold" />
-          )}
-        </Stat>
-      </div>
+      {isKarigar ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <Stat label={`Gold ${gold1.label.toLowerCase()}`}>
+            {grams(weightTotal[gold1.value])}
+          </Stat>
+          <Stat label={`Gold ${gold2.label.toLowerCase()}`}>
+            {grams(weightTotal[gold2.value])}
+          </Stat>
+          <Stat
+            label="Overall ghat / balance"
+            className="col-span-2 sm:col-span-1"
+            sub={
+              weightBalance === 0
+                ? undefined
+                : weightBalance > 0
+                  ? party.goldWeightIn > 0
+                    ? "Overall ghat (given − returned)"
+                    : "Pending with karigar"
+                  : "Extra returned"
+            }
+          >
+            {weightBalance === 0 ? (
+              <span className="text-muted">Settled</span>
+            ) : (
+              <span className={weightBalance > 0 ? "text-accent" : "text-neg"}>
+                {grams(weightBalance)}
+              </span>
+            )}
+          </Stat>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <Stat label={`Gold ${gold1.label.toLowerCase()} (fine)`}>
+            {grams(goldTotal[gold1.value])}
+          </Stat>
+          <Stat label={`Gold ${gold2.label.toLowerCase()} (fine)`}>
+            {grams(goldTotal[gold2.value])}
+          </Stat>
+          <Stat label="Gold balance" className="col-span-2 sm:col-span-1">
+            {goldBalance === 0 ? (
+              <span className="text-muted">Settled</span>
+            ) : (
+              <Balance value={goldBalance} unit="gold" />
+            )}
+          </Stat>
+        </div>
+      )}
 
       {activeWork && (
         <>
@@ -442,7 +481,12 @@ export async function PartyDetail({
         second={gold2}
       />
       <div className="mt-3">
-        <GoldTable rows={party.gold} out={words.out} inn={words.inn} />
+        <GoldTable
+          rows={party.gold}
+          out={words.out}
+          inn={words.inn}
+          showFine={!isKarigar}
+        />
       </div>
 
       {salaryData && (

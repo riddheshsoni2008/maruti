@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { PartyForm } from "@/components/forms";
 import {
-  Balance,
   Empty,
   GhatBar,
   LevelTag,
@@ -11,8 +10,47 @@ import {
   Stat,
   TableCard,
 } from "@/components/ui";
-import { getKarigarListWithWork, type KarigarSalaryBalance } from "@/lib/data";
+import {
+  getKarigarListWithWork,
+  type KarigarSalaryBalance,
+  type PartyRow,
+} from "@/lib/data";
 import { grams, niceMonth, rupees } from "@/lib/format";
+
+function KarigarGoldCell({ p }: { p: PartyRow }) {
+  if (p.goldWeightOutMg === 0 && p.goldWeightInMg === 0) {
+    return <span className="text-muted">—</span>;
+  }
+  if (p.goldWeightMg === 0) {
+    return (
+      <>
+        <span className="text-pos">Settled</span>
+        <div className="text-xs text-muted">
+          {grams(p.goldWeightOutMg)} given · {grams(p.goldWeightInMg)} ret.
+        </div>
+      </>
+    );
+  }
+  if (p.goldWeightMg > 0) {
+    return (
+      <>
+        <span className="font-medium text-accent">{grams(p.goldWeightMg)}</span>{" "}
+        <span className="text-xs text-muted">
+          {p.goldWeightInMg > 0 ? "overall ghat" : "pending"}
+        </span>
+        <div className="text-xs text-muted">
+          {grams(p.goldWeightOutMg)} given
+          {p.goldWeightInMg > 0 ? ` · ${grams(p.goldWeightInMg)} ret.` : ""}
+        </div>
+      </>
+    );
+  }
+  return (
+    <span className="font-medium text-neg">
+      {grams(p.goldWeightMg)} <span className="text-xs font-normal">extra ret.</span>
+    </span>
+  );
+}
 
 function SalaryStatus({ s }: { s: KarigarSalaryBalance }) {
   if (s.payablePaise > 0) {
@@ -116,7 +154,7 @@ async function KarigarList() {
                   {p.phone && <div className="text-xs text-muted">{p.phone}</div>}
                 </div>
                 <div className="text-right text-sm">
-                  <Balance value={p.goldMg} unit="gold" />
+                  <KarigarGoldCell p={p} />
                 </div>
               </div>
               <div className="mt-3 border-t border-border pt-3">
@@ -157,7 +195,7 @@ async function KarigarList() {
                 <th className="num">Allowed ghat</th>
                 <th>Active ghat used</th>
                 <th className="num">Salary / upad</th>
-                <th className="num">Gold balance (fine)</th>
+                <th className="num">Gold / overall ghat</th>
               </tr>
             </thead>
             <tbody>
@@ -216,7 +254,7 @@ async function KarigarList() {
                       )}
                     </td>
                     <td className="num">
-                      <Balance value={p.goldMg} unit="gold" />
+                      <KarigarGoldCell p={p} />
                     </td>
                   </tr>
                 );

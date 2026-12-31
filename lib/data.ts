@@ -37,6 +37,9 @@ export type PartyRow = {
   name: string;
   phone: string;
   goldMg: number;
+  goldWeightMg: number;
+  goldWeightOutMg: number;
+  goldWeightInMg: number;
   moneyPaise: number;
 };
 
@@ -74,14 +77,33 @@ const signed = (field: string) => ({
 });
 
 type Balance = { _id: ObjectId; bal: number };
+type GoldBalance = {
+  _id: ObjectId;
+  fine: number;
+  weight: number;
+  weightOut: number;
+  weightIn: number;
+};
 
 async function balancesByParty() {
   const { gold, money } = await collections();
   const [g, m] = await Promise.all([
     gold
-      .aggregate<Balance>([
+      .aggregate<GoldBalance>([
         { $match: { partyId: { $ne: null } } },
-        { $group: { _id: "$partyId", bal: signed("$fineMg") } },
+        {
+          $group: {
+            _id: "$partyId",
+            fine: signed("$fineMg"),
+            weight: signed("$weightMg"),
+            weightOut: {
+              $sum: { $cond: [{ $eq: ["$dir", "out"] }, "$weightMg", 0] },
+            },
+            weightIn: {
+              $sum: { $cond: [{ $eq: ["$dir", "in"] }, "$weightMg", 0] },
+            },
+          },
+        },
       ])
       .toArray(),
     money
@@ -91,7 +113,7 @@ async function balancesByParty() {
       .toArray(),
   ]);
   return {
-    gold: new Map(g.map((r) => [String(r._id), r.bal])),
+    gold: new Map(g.map((r) => [String(r._id), r])),
     money: new Map(m.map((r) => [String(r._id), r.bal])),
   };
 }
@@ -108,12 +130,16 @@ async function allParties(type?: PartyType): Promise<PartyRow[]> {
   ]);
   return docs.map((p) => {
     const id = String(p._id);
+    const gb = bal.gold.get(id);
     return {
       id,
       type: p.type,
       name: p.name,
       phone: p.phone,
-      goldMg: bal.gold.get(id) ?? 0,
+      goldMg: gb?.fine ?? 0,
+      goldWeightMg: gb?.weight ?? 0,
+      goldWeightOutMg: gb?.weightOut ?? 0,
+      goldWeightInMg: gb?.weightIn ?? 0,
       moneyPaise: bal.money.get(id) ?? 0,
     };
   });
@@ -152,9 +178,15 @@ export async function getParty(id: string, type: PartyType) {
           .toArray()
       : [],
     gold
-      .aggregate<{ _id: Dir; fine: number }>([
+      .aggregate<{ _id: Dir; fine: number; weight: number }>([
         { $match: { partyId: _id } },
-        { $group: { _id: "$dir", fine: { $sum: "$fineMg" } } },
+        {
+          $group: {
+            _id: "$dir",
+            fine: { $sum: "$fineMg" },
+            weight: { $sum: "$weightMg" },
+          },
+        },
       ])
       .toArray(),
     money
@@ -168,6 +200,8 @@ export async function getParty(id: string, type: PartyType) {
 
   const goldOut = goldBal.find((r) => r._id === "out")?.fine ?? 0;
   const goldIn = goldBal.find((r) => r._id === "in")?.fine ?? 0;
+  const goldWeightOut = goldBal.find((r) => r._id === "out")?.weight ?? 0;
+  const goldWeightIn = goldBal.find((r) => r._id === "in")?.weight ?? 0;
   const moneyOut = moneyBal.find((r) => r._id === "out")?.amount ?? 0;
   const moneyIn = moneyBal.find((r) => r._id === "in")?.amount ?? 0;
 
@@ -177,6 +211,8 @@ export async function getParty(id: string, type: PartyType) {
     phone: party.phone,
     goldOut,
     goldIn,
+    goldWeightOut,
+    goldWeightIn,
     moneyOut,
     moneyIn,
     gold: goldDocs.map<GoldRow>((d) => ({
@@ -279,8 +315,11 @@ export async function getDashboard() {
       orderRows({ status: { $in: ["open", "working"] } }, settings),
     ]);
 
-  const sum = (rows: PartyRow[], key: "goldMg" | "moneyPaise", sign: 1 | -1) =>
-    rows.reduce((t, r) => t + Math.max(0, r[key] * sign), 0);
+  const sum = (
+    rows: PartyRow[],
+    key: "goldMg" | "goldWeightMg" | "moneyPaise",
+    sign: 1 | -1,
+  ) => rows.reduce((t, r) => t + Math.max(0, r[key] * sign), 0);
 
   const karigars = parties.filter((p) => p.type === "karigar");
   const clients = parties.filter((p) => p.type === "client");
@@ -288,8 +327,8 @@ export async function getDashboard() {
 
   return {
     stock,
-    karigarGoldLena: sum(karigars, "goldMg", 1),
-    karigarGoldDena: sum(karigars, "goldMg", -1),
+    karigarGoldLena: sum(karigars, "goldWeightMg", 1),
+    karigarGoldDena: sum(karigars, "goldWeightMg", -1),
     clientGoldLena: sum(clients, "goldMg", 1),
     clientGoldDena: sum(clients, "goldMg", -1),
     moneyLena: sum(clients, "moneyPaise", 1),
@@ -301,7 +340,11 @@ export async function getDashboard() {
     todayExpense,
     monthExpense,
     month: ym,
-    dues: parties.filter((p) => p.goldMg !== 0 || p.moneyPaise !== 0),
+    dues: parties.filter(
+      (p) =>
+        (p.type === "karigar" ? p.goldWeightMg !== 0 : p.goldMg !== 0) ||
+        p.moneyPaise !== 0,
+    ),
     settings,
     profit,
     openOrders: openOrders.length,

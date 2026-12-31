@@ -159,7 +159,7 @@ async function Dashboard() {
         >
           {rupees(d.todayExpense)}
         </Stat>
-        <Stat label="Gold with karigar">
+        <Stat label="Gold with karigar" sub="Weight (given − returned)">
           <LenaDena
             lena={d.karigarGoldLena}
             dena={d.karigarGoldDena}
@@ -202,7 +202,7 @@ async function Dashboard() {
               <tr>
                 <th>Name</th>
                 <th>Type</th>
-                <th className="num">Gold (fine)</th>
+                <th className="num">Gold</th>
                 <th className="num">Money</th>
               </tr>
             </thead>
@@ -219,7 +219,10 @@ async function Dashboard() {
                   </td>
                   <td className="text-muted">{PARTY_LABEL[p.type]}</td>
                   <td className="num">
-                    <Balance value={p.goldMg} unit="gold" />
+                    <Balance
+                      value={p.type === "karigar" ? p.goldWeightMg : p.goldMg}
+                      unit="gold"
+                    />
                   </td>
                   <td className="num">
                     <Balance value={p.moneyPaise} unit="money" />
